@@ -290,6 +290,13 @@ a.reading:hover,a.verse:hover{text-decoration:underline;text-underline-offset:3p
 .rsvp-row.none{color:var(--muted)}
 @media (max-width:440px){.rsvp-row{grid-template-columns:1fr;gap:0}}
 .post.talk{padding:.75rem 0}
+.post.pod{padding:.75rem 0;gap:.4rem}
+.pod-link{display:flex;align-items:center;gap:.75rem;text-decoration:none;color:inherit}
+.pod-icon{flex:none;display:grid;place-items:center;width:2.5rem;height:2.5rem;border-radius:var(--r-sm);background:var(--soft);font-size:1.2rem}
+.pod-text{display:flex;flex-direction:column;min-width:0}
+.pod-title{font-weight:700;overflow-wrap:anywhere}
+.pod-link:hover .pod-title{text-decoration:underline}
+.pod-src{font-size:.85rem;color:var(--muted)}
 .proposal{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.75rem;border:1.5px dashed var(--verse);border-radius:var(--r-sm);padding:.75rem 1rem}
 .proposal.chosen{border-style:solid;border-color:var(--accent);background:var(--soft)}
 .proposal .pdate{font-size:1.1rem;font-weight:700}

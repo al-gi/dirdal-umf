@@ -58,7 +58,7 @@ function supabaseStore() {
     async setPassword(password) { ok(await sb.auth.updateUser({ password })); },
     async signOut() { await sb.auth.signOut(); },
     async loadAll() {
-      const [m, t, p, i, mb, r, w, at, cm, pv, vs] = await Promise.all([
+      const [m, t, p, i, mb, r, w, at, cm, pv, vs, pc] = await Promise.all([
         sb.from('meetings').select('*'),
         sb.from('threads').select('*').order('last_at', { ascending: false }),
         sb.from('profiles').select('id,name').order('name'),
@@ -70,18 +70,21 @@ function supabaseStore() {
         sb.from('meeting_comments').select('*').order('created_at'),
         sb.from('proposal_votes').select('*'),
         sb.from('verses').select('*').order('created_at'),
+        sb.from('podcasts').select('*').order('created_at'),
       ]);
       // Tabellar frå oppdatering-2/3.sql: manglar dei, går resten likevel
       const soft = x => (x.error ? [] : x.data);
       return { meetings: ok(m), threads: ok(t), profiles: ok(p), info: ok(i), members: ok(mb), readings: soft(r), wiki: soft(w),
-        attendance: soft(at), comments: soft(cm), votes: soft(pv), verses: soft(vs),
+        attendance: soft(at), comments: soft(cm), votes: soft(pv), verses: soft(vs), podcasts: soft(pc),
         needsUpdate: [r, w].some(x => x.error) ? 'oppdatering-2.sql' : [at, cm, pv].some(x => x.error) ? 'oppdatering-3.sql' : vs.error ? 'oppdatering-4.sql'
-          : (m.data && m.data.length && !('status' in m.data[0])) ? 'oppdatering-5.sql' : null };
+          : (m.data && m.data.length && !('status' in m.data[0])) ? 'oppdatering-5.sql' : pc.error ? 'oppdatering-9.sql' : null };
     },
     // Besøksteljing (oppdatering-7.sql). Feil her skal aldri stoppe sida.
     async logVisit() { await sb.rpc('log_visit'); },
     async addVerse(row) { ok(await sb.from('verses').insert(row)); },
     async deleteVerse(id) { ok(await sb.from('verses').delete().eq('id', id)); },
+    async addPodcast(row) { ok(await sb.from('podcasts').insert(row)); },
+    async deletePodcast(id) { ok(await sb.from('podcasts').delete().eq('id', id)); },
     async setAttendance(meetingId, status) {
       const uid = (await this.session()).user.id;
       if (!status) ok(await sb.from('attendance').delete().eq('meeting_id', meetingId).eq('user_id', uid));
@@ -171,10 +174,12 @@ function demoStore() {
     async signIn() {}, async signUp() {}, async signInByName() { return { match: false }; }, async reset() {}, async setPassword() {},
     async signOut() { try { localStorage.removeItem(KEY); } catch {} location.reload(); },
     async loadAll() { return JSON.parse(JSON.stringify({ meetings: db.meetings, threads: [...db.threads].sort((a, b) => b.last_at.localeCompare(a.last_at)), profiles: db.profiles, info: db.info, members: [...(db.members || [])].sort((a, b) => a.sort - b.sort), readings: db.readings || [], wiki: [...(db.wiki || [])].sort((a, b) => b.updated_at.localeCompare(a.updated_at)),
-      attendance: db.attendance || [], comments: db.comments || [], votes: db.votes || [], verses: db.verses || [] })); },
+      attendance: db.attendance || [], comments: db.comments || [], votes: db.votes || [], verses: db.verses || [], podcasts: db.podcasts || [] })); },
     async logVisit() {},
     async addVerse(row) { (db.verses ||= []).push({ ...row, id: uid(), added_by: 'demo', created_at: ts() }); save(); },
     async deleteVerse(id) { db.verses = (db.verses || []).filter(v => v.id !== id); save(); },
+    async addPodcast(row) { (db.podcasts ||= []).push({ ...row, id: uid(), added_by: 'demo', created_at: ts() }); save(); },
+    async deletePodcast(id) { db.podcasts = (db.podcasts || []).filter(p => p.id !== id); save(); },
     async setAttendance(meetingId, status) {
       db.attendance = (db.attendance || []).filter(a => !(a.meeting_id === meetingId && a.user_id === 'demo'));
       if (status) db.attendance.push({ meeting_id: meetingId, user_id: 'demo', status });
@@ -234,7 +239,7 @@ const store = DEMO ? demoStore() : supabaseStore();
 /* =====================================================================
    Tilstand og hjelparar
    ===================================================================== */
-const S = { session: null, meetings: [], threads: [], profiles: [], members: [], readings: [], wiki: [], attendance: [], comments: [], votes: [], verses: [], info: null, replies: [], openThread: null, loaded: false, selBook: null,
+const S = { session: null, meetings: [], threads: [], profiles: [], members: [], readings: [], wiki: [], attendance: [], comments: [], votes: [], verses: [], podcasts: [], info: null, replies: [], openThread: null, loaded: false, selBook: null,
   wikiQuery: '', wikiTag: null, openWiki: null };
 const meId = () => S.session && S.session.user.id;
 
@@ -678,6 +683,50 @@ $('#talkForm').addEventListener('submit', async e => {
   }
 });
 
+/* ---------- Podkastar til samlinga ---------- */
+const PODCAST_SOURCES = [
+  [/(^|\.)spotify\.com$/, 'Spotify'], [/(^|\.)podcasts\.apple\.com$/, 'Apple Podcasts'],
+  [/(^|\.)(youtube\.com|youtu\.be)$/, 'YouTube'], [/(^|\.)nrk\.no$/, 'NRK'], [/(^|\.)podbean\.com$/, 'Podbean'],
+  [/(^|\.)soundcloud\.com$/, 'SoundCloud'], [/(^|\.)pod\.space$/, 'Pod.space'], [/(^|\.)castbox\.fm$/, 'Castbox'],
+];
+function podcastSource(url) {
+  let host = '';
+  try { host = new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; }
+  const hit = PODCAST_SOURCES.find(([re]) => re.test(host));
+  return hit ? hit[1] : host;
+}
+function renderPodcasts(next) {
+  $('#podBlock').hidden = !next;
+  if (!next) return;
+  $('#podFor').textContent = next.status === 'postponed' ? 'Til den utsette samlinga' : 'Til ' + fmtLong(next.date);
+  const items = S.podcasts.filter(p => p.meeting_id === next.id);
+  if (!items.length) {
+    $('#podList').replaceChildren(h('p', { class: 'muted', text: 'Ingen har delt noko enno. Har du høyrt ein podkast som passar til teksten eller temaet, legg han inn her.' }));
+    return;
+  }
+  $('#podList').replaceChildren(...items.map(p => {
+    const src = podcastSource(p.url);
+    return h('div', { class: 'post pod' },
+      h('a', { class: 'pod-link', href: p.url, target: '_blank', rel: 'noopener noreferrer' },
+        h('span', { class: 'pod-icon', 'aria-hidden': 'true', text: '🎧' }),
+        h('span', { class: 'pod-text' },
+          h('span', { class: 'pod-title', text: p.title || src || p.url }),
+          src && p.title ? h('span', { class: 'pod-src', text: src + ' ↗' }) : null)),
+      p.note ? h('div', { class: 'body', text: p.note }) : null,
+      byline(p.added_by, p.created_at, p.added_by === meId() ? delBtn(() => run(store.deletePodcast(p.id)).then(reload)) : null));
+  }));
+}
+$('#podForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const next = nextMeeting();
+  let url = $('#podUrl').value.trim();
+  if (!next || !url) return;
+  if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+  try { new URL(url); } catch { setStatus('Lenkja ser ikkje rett ut. Kopier ho frå podkastappen og prøv igjen.'); return; }
+  const row = { meeting_id: next.id, url, title: $('#podTitle').value.trim(), note: $('#podNote').value.trim() };
+  if (await run(store.addPodcast(row))) { e.target.reset(); reload(); }
+});
+
 /* ---------- Kalender (.ics) ---------- */
 const ICS_TZ = ['BEGIN:VTIMEZONE', 'TZID:Europe/Oslo',
   'BEGIN:DAYLIGHT', 'TZOFFSETFROM:+0100', 'TZOFFSETTO:+0200', 'TZNAME:CEST', 'DTSTART:19700329T020000', 'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU', 'END:DAYLIGHT',
@@ -941,6 +990,7 @@ function renderOverview() {
   renderMap(S.loaded ? next : null);
   renderRsvp(S.loaded ? next : null);
   renderTalk(S.loaded ? next : null);
+  renderPodcasts(S.loaded ? next : null);
   renderCalendar();
   const cancelledAhead = S.meetings.filter(m => m.status === 'cancelled' && m.date >= today());
   const later = [...postponed.slice(1), ...[...future, ...cancelledAhead].sort((a, b) => a.date.localeCompare(b.date))].filter(m => m !== next);
@@ -1156,7 +1206,7 @@ async function reload() {
   try {
     const d = await store.loadAll();
     Object.assign(S, { meetings: d.meetings || [], threads: d.threads || [], profiles: d.profiles || [], members: d.members || [], readings: d.readings || [], wiki: d.wiki || [],
-      attendance: d.attendance || [], comments: d.comments || [], votes: d.votes || [], verses: d.verses || [], info: d.info, loaded: true });
+      attendance: d.attendance || [], comments: d.comments || [], votes: d.votes || [], verses: d.verses || [], podcasts: d.podcasts || [], info: d.info, loaded: true });
     setStatus(d.needsUpdate ? `Databasen manglar ei oppdatering, så nokre funksjonar kan ikkje lagre noko enno. Den som styrer Supabase må køyre ${d.needsUpdate} i SQL Editor.` : '');
   } catch (err) {
     console.error(err);
