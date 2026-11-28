@@ -719,10 +719,15 @@ function renderPodcasts(next) {
 $('#podForm').addEventListener('submit', async e => {
   e.preventDefault();
   const next = nextMeeting();
-  let url = $('#podUrl').value.trim();
+  // Kopierte lenkjer kan ha linjeskift i seg og sporingsparametrar på slutten
+  let url = $('#podUrl').value.replace(/\s+/g, '');
   if (!next || !url) return;
   if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
-  try { new URL(url); } catch { setStatus('Lenkja ser ikkje rett ut. Kopier ho frå podkastappen og prøv igjen.'); return; }
+  try {
+    const u = new URL(url);
+    for (const k of [...u.searchParams.keys()]) if (/^(si|sci|igsh|fbclid|gclid|utm_.*)$/i.test(k)) u.searchParams.delete(k);
+    url = u.href;
+  } catch { setStatus('Lenkja ser ikkje rett ut. Kopier ho frå podkastappen og prøv igjen.'); return; }
   const row = { meeting_id: next.id, url, title: $('#podTitle').value.trim(), note: $('#podNote').value.trim() };
   if (await run(store.addPodcast(row))) { e.target.reset(); reload(); }
 });
