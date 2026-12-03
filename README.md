@@ -79,5 +79,6 @@ Test logikken utan å sende noko: `node --test supabase/functions/varsel/logic.t
 | `sw.js` | Mellomlager for skallet, og vising av push |
 | `supabase/functions/varsel` | Utsending og påminning. Ikkje deploya enno |
 | `oppdatering-8.sql` | Tabellar for varsel. Ikkje køyrd i produksjon enno |
-| `oppdatering-9.sql` | Podkastar til samlinga. Må køyrast i SQL Editor før deling fungerer |
+| `oppdatering-9.sql` | Podkastar til samlinga |
+| `oppdatering-10.sql` | Avstemming i forumet. Må køyrast i SQL Editor før avstemming fungerer |
 | `schema.sql` | Tabellar, tilgangsreglar og gruppekode |
