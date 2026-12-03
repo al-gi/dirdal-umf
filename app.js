@@ -58,7 +58,7 @@ function supabaseStore() {
     async setPassword(password) { ok(await sb.auth.updateUser({ password })); },
     async signOut() { await sb.auth.signOut(); },
     async loadAll() {
-      const [m, t, p, i, mb, r, w, at, cm, pv, vs, pc] = await Promise.all([
+      const [m, t, p, i, mb, r, w, at, cm, pv, vs, pc, po, pvt] = await Promise.all([
         sb.from('meetings').select('*'),
         sb.from('threads').select('*').order('last_at', { ascending: false }),
         sb.from('profiles').select('id,name').order('name'),
@@ -71,13 +71,15 @@ function supabaseStore() {
         sb.from('proposal_votes').select('*'),
         sb.from('verses').select('*').order('created_at'),
         sb.from('podcasts').select('*').order('created_at'),
+        sb.from('poll_options').select('*').order('sort'),
+        sb.from('poll_votes').select('*'),
       ]);
       // Tabellar frå oppdatering-2/3.sql: manglar dei, går resten likevel
       const soft = x => (x.error ? [] : x.data);
       return { meetings: ok(m), threads: ok(t), profiles: ok(p), info: ok(i), members: ok(mb), readings: soft(r), wiki: soft(w),
-        attendance: soft(at), comments: soft(cm), votes: soft(pv), verses: soft(vs), podcasts: soft(pc),
+        attendance: soft(at), comments: soft(cm), votes: soft(pv), verses: soft(vs), podcasts: soft(pc), pollOptions: soft(po), pollVotes: soft(pvt),
         needsUpdate: [r, w].some(x => x.error) ? 'oppdatering-2.sql' : [at, cm, pv].some(x => x.error) ? 'oppdatering-3.sql' : vs.error ? 'oppdatering-4.sql'
-          : (m.data && m.data.length && !('status' in m.data[0])) ? 'oppdatering-5.sql' : pc.error ? 'oppdatering-9.sql' : null };
+          : (m.data && m.data.length && !('status' in m.data[0])) ? 'oppdatering-5.sql' : pc.error ? 'oppdatering-9.sql' : (po.error || pvt.error) ? 'oppdatering-10.sql' : null };
     },
     // Besøksteljing (oppdatering-7.sql). Feil her skal aldri stoppe sida.
     async logVisit() { await sb.rpc('log_visit'); },
@@ -119,7 +121,14 @@ function supabaseStore() {
     async deleteMeeting(id) { ok(await sb.from('meetings').delete().eq('id', id)); },
     async saveInfo(info) { ok(await sb.from('group_info').update({ ...info, updated_at: now() }).eq('id', 1)); },
     async saveName(id, name) { ok(await sb.from('profiles').update({ name }).eq('id', id)); },
-    async addThread(title, body) { ok(await sb.from('threads').insert({ title, body })); },
+    async addThread(title, body, poll) {
+      const row = { title, body };
+      if (poll) row.poll_multi = !!poll.multi;
+      const t = ok(await sb.from('threads').insert(row).select('id').single());
+      if (poll) ok(await sb.from('poll_options').insert(poll.options.map((label, i) => ({ thread_id: t.id, label, sort: i }))));
+    },
+    async pollVote(optionId, on) { ok(await sb.rpc('poll_vote', { p_option: optionId, p_on: !!on })); },
+    async closePoll(threadId, closed) { ok(await sb.from('threads').update({ poll_closed: !!closed }).eq('id', threadId)); },
     async deleteThread(id) { ok(await sb.from('threads').delete().eq('id', id)); },
     async replies(threadId) { return ok(await sb.from('replies').select('*').eq('thread_id', threadId).order('created_at')); },
     async addReply(threadId, body) { ok(await sb.from('replies').insert({ thread_id: threadId, body })); },
@@ -174,7 +183,7 @@ function demoStore() {
     async signIn() {}, async signUp() {}, async signInByName() { return { match: false }; }, async reset() {}, async setPassword() {},
     async signOut() { try { localStorage.removeItem(KEY); } catch {} location.reload(); },
     async loadAll() { return JSON.parse(JSON.stringify({ meetings: db.meetings, threads: [...db.threads].sort((a, b) => b.last_at.localeCompare(a.last_at)), profiles: db.profiles, info: db.info, members: [...(db.members || [])].sort((a, b) => a.sort - b.sort), readings: db.readings || [], wiki: [...(db.wiki || [])].sort((a, b) => b.updated_at.localeCompare(a.updated_at)),
-      attendance: db.attendance || [], comments: db.comments || [], votes: db.votes || [], verses: db.verses || [], podcasts: db.podcasts || [] })); },
+      attendance: db.attendance || [], comments: db.comments || [], votes: db.votes || [], verses: db.verses || [], podcasts: db.podcasts || [], pollOptions: db.pollOptions || [], pollVotes: db.pollVotes || [] })); },
     async logVisit() {},
     async addVerse(row) { (db.verses ||= []).push({ ...row, id: uid(), added_by: 'demo', created_at: ts() }); save(); },
     async deleteVerse(id) { db.verses = (db.verses || []).filter(v => v.id !== id); save(); },
@@ -217,8 +226,25 @@ function demoStore() {
     async deleteMeeting(id) { db.meetings = db.meetings.filter(x => x.id !== id); save(); },
     async saveInfo(info) { db.info = { ...db.info, ...info }; save(); },
     async saveName(id, name) { db.profiles = db.profiles.map(p => p.id === id ? { ...p, name } : p); save(); },
-    async addThread(title, body) { const t = ts(); db.threads.push({ id: uid(), title, body, author: 'demo', created_at: t, last_at: t }); save(); },
-    async deleteThread(id) { db.threads = db.threads.filter(x => x.id !== id); db.replies = db.replies.filter(r => r.thread_id !== id); save(); },
+    async addThread(title, body, poll) {
+      const t = ts(), id = uid();
+      db.threads.push({ id, title, body, author: 'demo', created_at: t, last_at: t, poll_multi: !!(poll && poll.multi), poll_closed: false });
+      if (poll) (db.pollOptions ||= []).push(...poll.options.map((label, i) => ({ id: uid(), thread_id: id, label, sort: i })));
+      save();
+    },
+    async pollVote(optionId, on) {
+      const o = (db.pollOptions || []).find(x => x.id === optionId); if (!o) return;
+      const t = db.threads.find(x => x.id === o.thread_id); if (!t || t.poll_closed) return;
+      db.pollVotes = (db.pollVotes || []).filter(v => v.user_id !== 'demo' || (v.option_id !== optionId && (t.poll_multi || !on || v.thread_id !== t.id)));
+      if (on) db.pollVotes.push({ option_id: optionId, thread_id: t.id, user_id: 'demo' });
+      save();
+    },
+    async closePoll(threadId, closed) { db.threads = db.threads.map(x => x.id === threadId ? { ...x, poll_closed: !!closed } : x); save(); },
+    async deleteThread(id) {
+      db.threads = db.threads.filter(x => x.id !== id); db.replies = db.replies.filter(r => r.thread_id !== id);
+      db.pollOptions = (db.pollOptions || []).filter(o => o.thread_id !== id); db.pollVotes = (db.pollVotes || []).filter(v => v.thread_id !== id);
+      save();
+    },
     async replies(threadId) { return db.replies.filter(r => r.thread_id === threadId); },
     async addReply(threadId, body) {
       const t = ts(); db.replies.push({ id: uid(), thread_id: threadId, body, author: 'demo', created_at: t });
@@ -239,7 +265,7 @@ const store = DEMO ? demoStore() : supabaseStore();
 /* =====================================================================
    Tilstand og hjelparar
    ===================================================================== */
-const S = { session: null, meetings: [], threads: [], profiles: [], members: [], readings: [], wiki: [], attendance: [], comments: [], votes: [], verses: [], podcasts: [], info: null, replies: [], openThread: null, loaded: false, selBook: null,
+const S = { session: null, meetings: [], threads: [], profiles: [], members: [], readings: [], wiki: [], attendance: [], comments: [], votes: [], verses: [], podcasts: [], pollOptions: [], pollVotes: [], info: null, replies: [], openThread: null, loaded: false, selBook: null,
   wikiQuery: '', wikiTag: null, openWiki: null };
 const meId = () => S.session && S.session.user.id;
 
@@ -1170,6 +1196,7 @@ function renderForum() {
   const list = $('#threadList');
   list.replaceChildren(...S.threads.map(t => h('button', { class: 'thread', onclick: () => openThread(t.id) },
     h('h3', { text: t.title || '(utan tittel)' }),
+    S.pollOptions.some(o => o.thread_id === t.id) ? h('span', { class: 'badge poll', text: t.poll_closed ? 'Avstemming · avslutta' : 'Avstemming' }) : null,
     byline(t.author, t.created_at, t.last_at !== t.created_at ? h('span', { text: '· siste svar ' + fmtStamp(t.last_at) }) : null))));
   if (S.loaded && !S.threads.length) list.append(h('p', { class: 'muted', text: 'Ingen samtalar enno. Start ein om noko frå teksten de les, eller noko praktisk.' }));
 
@@ -1179,10 +1206,40 @@ function renderForum() {
   $('#threadHead').replaceChildren(h('article', { class: 'post op' },
     h('h2', { text: t.title }),
     byline(t.author, t.created_at, t.author === meId() ? delBtn(() => run(store.deleteThread(t.id)).then(okd => okd && closeThread())) : null),
-    h('div', { class: 'body', text: t.body })));
+    t.body ? h('div', { class: 'body', text: t.body }) : null,
+    renderPoll(t)));
   $('#replyList').replaceChildren(...S.replies.map(r => h('div', { class: 'post' },
     byline(r.author, r.created_at, r.author === meId() ? delBtn(() => run(store.deleteReply(r.id)).then(loadReplies)) : null),
     h('div', { class: 'body', text: r.body }))));
+}
+
+/* ---------- Avstemming i forumet ---------- */
+function renderPoll(t) {
+  const opts = S.pollOptions.filter(o => o.thread_id === t.id).sort((a, b) => a.sort - b.sort);
+  if (!opts.length) return null;
+  const votes = S.pollVotes.filter(v => v.thread_id === t.id);
+  const voters = new Set(votes.map(v => v.user_id));
+  const closed = !!t.poll_closed;
+  return h('div', { class: 'poll' + (closed ? ' closed' : '') },
+    h('div', { class: 'poll-head' },
+      h('span', { class: 'label', text: closed ? 'Avstemminga er avslutta' : 'Avstemming' }),
+      closed ? null : h('span', { class: 'hint', text: t.poll_multi ? 'Du kan velje fleire. Trykk igjen for å angre.' : 'Vel eitt alternativ. Trykk igjen for å angre.' })),
+    opts.map(o => {
+      const ids = votes.filter(v => v.option_id === o.id).map(v => v.user_id);
+      const mine = ids.includes(meId());
+      const pct = voters.size ? Math.round(ids.length / voters.size * 100) : 0;
+      return h('button', { type: 'button', class: 'poll-opt' + (mine ? ' on' : ''), disabled: closed, 'aria-pressed': String(mine),
+        onclick: () => run(store.pollVote(o.id, !mine)).then(reload) },
+        h('span', { class: 'poll-bar', style: `width:${pct}%` }),
+        h('span', { class: 'poll-row' },
+          h('span', { class: 'poll-label', text: (mine ? '✓ ' : '') + o.label }),
+          h('span', { class: 'poll-n', text: ids.length + (voters.size ? ` · ${pct} %` : '') })),
+        ids.length ? h('span', { class: 'poll-who', text: ids.map(id => pname(id) + (id === meId() ? ' (deg)' : '')).join(', ') }) : null);
+    }),
+    h('div', { class: 'row' },
+      h('span', { class: 'hint', text: `${voters.size} av ${S.profiles.length} har stemt` }),
+      t.author === meId() ? h('button', { type: 'button', class: 'btn small', onclick: () => run(store.closePoll(t.id, !closed)).then(reload) },
+        closed ? 'Opne att' : 'Avslutt avstemminga') : null));
 }
 
 /* =====================================================================
@@ -1211,7 +1268,7 @@ async function reload() {
   try {
     const d = await store.loadAll();
     Object.assign(S, { meetings: d.meetings || [], threads: d.threads || [], profiles: d.profiles || [], members: d.members || [], readings: d.readings || [], wiki: d.wiki || [],
-      attendance: d.attendance || [], comments: d.comments || [], votes: d.votes || [], verses: d.verses || [], podcasts: d.podcasts || [], info: d.info, loaded: true });
+      attendance: d.attendance || [], comments: d.comments || [], votes: d.votes || [], verses: d.verses || [], podcasts: d.podcasts || [], pollOptions: d.pollOptions || [], pollVotes: d.pollVotes || [], info: d.info, loaded: true });
     setStatus(d.needsUpdate ? `Databasen manglar ei oppdatering, så nokre funksjonar kan ikkje lagre noko enno. Den som styrer Supabase må køyre ${d.needsUpdate} i SQL Editor.` : '');
   } catch (err) {
     console.error(err);
@@ -1411,11 +1468,33 @@ $('#profileForm').addEventListener('submit', async e => {
 });
 
 /* ---------- Forum ---------- */
+const POLL_MAX = 10;
+function addPollOption(value) {
+  const box = $('#ntOptions');
+  if (box.children.length >= POLL_MAX) return;
+  const n = box.children.length + 1;
+  box.append(h('input', { class: 'poll-input', maxlength: 200, placeholder: 'Alternativ ' + n, 'aria-label': 'Alternativ ' + n, value: value || null }));
+  $('#ntAddOpt').hidden = box.children.length >= POLL_MAX;
+}
+function resetPollForm() {
+  $('#ntOptions').replaceChildren(); addPollOption(); addPollOption();
+  $('#ntPollBox').open = false;
+}
+resetPollForm();
+$('#ntAddOpt').addEventListener('click', () => { addPollOption(); $('#ntOptions').lastChild.focus(); });
 $('#newThreadBtn').addEventListener('click', () => { $('#newThreadForm').hidden = false; $('#ntTitle').focus(); });
-$('#ntCancel').addEventListener('click', () => { $('#newThreadForm').hidden = true; });
+$('#ntCancel').addEventListener('click', () => { $('#newThreadForm').hidden = true; $('#newThreadForm').reset(); resetPollForm(); });
 $('#newThreadForm').addEventListener('submit', async e => {
   e.preventDefault();
-  if (await run(store.addThread($('#ntTitle').value.trim(), $('#ntBody').value.trim()))) { e.target.reset(); e.target.hidden = true; reload(); }
+  const title = $('#ntTitle').value.trim(), body = $('#ntBody').value.trim();
+  let poll = null;
+  if ($('#ntPollBox').open) {
+    const options = [...$('#ntOptions').querySelectorAll('input')].map(i => i.value.trim()).filter(Boolean);
+    if (options.length < 2) { setStatus('Ei avstemming treng minst to alternativ.'); return; }
+    poll = { options, multi: $('#ntMulti').checked };
+  }
+  if (!title || (!body && !poll)) { setStatus('Skriv eit innlegg, eller legg til ei avstemming.'); return; }
+  if (await run(store.addThread(title, body, poll))) { e.target.reset(); resetPollForm(); e.target.hidden = true; reload(); }
 });
 function openThread(id) {
   S.openThread = id; S.replies = [];

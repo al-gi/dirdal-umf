@@ -5,9 +5,9 @@
    Auk CACHE saman med ?v= i index.html når skallet endrar seg. */
 'use strict';
 
-const CACHE = 'dumf-shell-20261128a';
+const CACHE = 'dumf-shell-20261203a';
 const SCOPE = self.registration.scope;
-const VERSION_QUERY = 'v=20261128a';
+const VERSION_QUERY = 'v=20261203a';
 
 const SHELL = [
   new URL('./', SCOPE).href,
