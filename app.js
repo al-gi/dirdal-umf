@@ -333,6 +333,10 @@ function split() {
 }
 /** Den samlinga som står øvst: ei utsett samling går føre, sidan ho ventar på ny dato. */
 function nextMeeting() { const s = split(); return s.postponed[0] || s.future[0]; }
+/** Samlingane som kjem, i same rekkjefølgje som på Oversikt. */
+function upcomingMeetings() { const s = split(); return [...s.postponed, ...s.future]; }
+/** Den samlinga som er vald øvst på Oversikt (standard: neste). */
+function shownMeeting() { const list = upcomingMeetings(); return list.find(m => m.id === S.shownMeetingId) || list[0]; }
 
 /** Per bok: kapittel → {state: 'read'|'plan', date} */
 function readingMap() {
@@ -650,7 +654,7 @@ function renderRsvp(next) {
   $('#rsvpList').replaceChildren(...groups);
 }
 document.querySelectorAll('[data-rsvp]').forEach(b => b.addEventListener('click', async () => {
-  const next = nextMeeting();
+  const next = shownMeeting();
   if (!next || !isActive(next)) return;
   const mine = (S.attendance.find(a => a.meeting_id === next.id && a.user_id === meId()) || {}).status;
   if (await run(store.setAttendance(next.id, mine === b.dataset.rsvp ? null : b.dataset.rsvp))) reload();
@@ -701,7 +705,7 @@ function moveBtn(next, c) {
 }
 $('#talkForm').addEventListener('submit', async e => {
   e.preventDefault();
-  const next = nextMeeting();
+  const next = shownMeeting();
   const body = $('#talkBody').value.trim(), date = $('#talkDate').value, time = $('#talkTime').value;
   if (!next || (!body && !date)) return;
   if (await run(store.addComment({ meeting_id: next.id, body, proposed_date: date || null, proposed_time: date ? (time || null) : null }))) {
@@ -744,7 +748,7 @@ function renderPodcasts(next) {
 }
 $('#podForm').addEventListener('submit', async e => {
   e.preventDefault();
-  const next = nextMeeting();
+  const next = shownMeeting();
   // Kopierte lenkjer kan ha linjeskift i seg og sporingsparametrar på slutten
   let url = $('#podUrl').value.replace(/\s+/g, '');
   if (!next || !url) return;
@@ -902,7 +906,7 @@ function renderSoon() {
   el.replaceChildren(
     h('b', { text: when + ': samling' + (next.host ? ' hos ' + next.host : '') + '.' }),
     ...[r ? h('span', {}, 'Vi les ', h('a', { href: bibleUrl(next.book, next.ch_from), target: '_blank', rel: 'noopener', text: r }), '.') : null,
-      mine ? null : h('button', { type: 'button', class: 'btn small', onclick: () => { showTab('oversikt'); $('#rsvpBlock').scrollIntoView({ block: 'center' }); } }, 'Svar om du kjem'),
+      mine ? null : h('button', { type: 'button', class: 'btn small', onclick: () => { S.shownMeetingId = next.id; showTab('oversikt'); renderOverview(); $('#rsvpBlock').scrollIntoView({ block: 'center' }); } }, 'Svar om du kjem'),
     ].filter(Boolean));
 }
 
@@ -970,9 +974,29 @@ function readingBlock(m) {
   ];
 }
 
+function renderNextPicker(upcoming, next) {
+  const picker = $('#nextPicker');
+  picker.hidden = !S.loaded || upcoming.length < 2;
+  // Er det samling i dag, er det den etter som er «neste»
+  const isToday = m => m && m.status !== 'postponed' && m.date === today();
+  const nextIdx = isToday(upcoming[0]) && upcoming.length > 1 ? 1 : 0;
+  const label = (m, i) => m.status === 'postponed' ? 'Utsett' : isToday(m) ? 'I dag' : i === nextIdx ? 'Neste' : null;
+  const idx = upcoming.indexOf(next);
+  $('#nextHeading').textContent = isToday(next) ? 'Samling i dag' : idx <= nextIdx ? 'Neste samling' : 'Seinare samling';
+  if (picker.hidden) return;
+  picker.replaceChildren(...upcoming.map((m, i) => h('button', {
+    type: 'button', role: 'tab', 'aria-selected': String(m === next),
+    onclick: () => { S.shownMeetingId = m.id; renderOverview(); },
+  }, h('span', { class: 'pk-when', text: label(m, i) || fmt(m.date, { day: 'numeric', month: 'short' }) }),
+     h('span', { class: 'pk-ref', text: ref(m) || m.topic || (m.host ? 'Hos ' + m.host : fmtShort(m.date)) }))));
+}
+
 function renderOverview() {
   const { future, past, postponed } = split();
-  const next = nextMeeting();
+  const upcoming = upcomingMeetings();
+  const next = shownMeeting();
+  if (S.shownMeetingId && next && next.id !== S.shownMeetingId) S.shownMeetingId = null;
+  renderNextPicker(upcoming, next);
   const box = $('#nextBox'); box.replaceChildren();
   $('#nextActions').replaceChildren(next ? h('button', { class: 'btn link', onclick: () => openMeeting(null) }, 'Planlegg ei til') : '');
   if (!S.loaded) {
