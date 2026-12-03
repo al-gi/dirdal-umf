@@ -977,18 +977,18 @@ function readingBlock(m) {
 function renderNextPicker(upcoming, next) {
   const picker = $('#nextPicker');
   picker.hidden = !S.loaded || upcoming.length < 2;
-  // Er det samling i dag, er det den etter som er «neste»
+  // Første samling framover er «Først kommande», eller «I dag» den dagen. Dei etter er «Neste».
   const isToday = m => m && m.status !== 'postponed' && m.date === today();
-  const nextIdx = isToday(upcoming[0]) && upcoming.length > 1 ? 1 : 0;
-  const label = (m, i) => m.status === 'postponed' ? 'Utsett' : isToday(m) ? 'I dag' : i === nextIdx ? 'Neste' : null;
+  const label = (m, i) => m.status === 'postponed' ? 'Utsett' : isToday(m) ? 'I dag' : i === 0 ? 'Først kommande' : 'Neste';
   const idx = upcoming.indexOf(next);
-  $('#nextHeading').textContent = isToday(next) ? 'Samling i dag' : idx <= nextIdx ? 'Neste samling' : 'Seinare samling';
+  $('#nextHeading').textContent = isToday(next) ? 'Samling i dag' : idx <= 0 ? 'Først kommande samling' : 'Neste samling';
   if (picker.hidden) return;
   picker.replaceChildren(...upcoming.map((m, i) => h('button', {
     type: 'button', role: 'tab', 'aria-selected': String(m === next),
     onclick: () => { S.shownMeetingId = m.id; renderOverview(); },
-  }, h('span', { class: 'pk-when', text: label(m, i) || fmt(m.date, { day: 'numeric', month: 'short' }) }),
-     h('span', { class: 'pk-ref', text: ref(m) || m.topic || (m.host ? 'Hos ' + m.host : fmtShort(m.date)) }))));
+  }, h('span', { class: 'pk-when', text: label(m, i) }),
+     h('span', { class: 'pk-ref', text: [m.status === 'postponed' || isToday(m) ? null : fmt(m.date, { day: 'numeric', month: 'short' }),
+       ref(m) || m.topic || (m.host ? 'Hos ' + m.host : null)].filter(Boolean).join(' · ') }))));
 }
 
 function renderOverview() {
