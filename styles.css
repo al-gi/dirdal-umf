@@ -378,7 +378,8 @@ button.cell:hover{border-color:var(--accent)}
 /* Skjema */
 form.stack{display:flex;flex-direction:column;gap:.8rem}
 label.f{display:flex;flex-direction:column;gap:.35rem;font-size:.85rem;font-weight:600;color:var(--muted);min-width:0}
-input,textarea,select{font:inherit;font-weight:400;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:.6rem .75rem;width:100%;transition:border-color .15s,box-shadow .15s}
+input,textarea,select{font:inherit;font-weight:400;font-size:16px;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:.6rem .75rem;width:100%;transition:border-color .15s,box-shadow .15s}
+/* Minst 16px: elles zoomar iPhone inn når ein trykkjer i feltet, og blir verande zooma */
 input:focus,textarea:focus,select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}
 input[type="search"]{border-radius:999px;padding-inline:1rem;background:var(--surface)}
 textarea{min-height:5.5rem;resize:vertical}
