@@ -1172,10 +1172,67 @@ function statusBtn(m, status, label) {
         : `Samlinga ${fmtLong(m.date)} er utsett. Ny dato er ikkje bestemt enno, så foreslå gjerne ein dag her.` }));
       if (status === 'postponed') { $('#proposeBox').open = true; $('#discussCard').dataset.tab = 'talk'; }
       reload();
+      if (status === 'cancelled') openShift(m);
     }
   });
   return b;
 }
+
+/* ---------- Skyv lesinga når ei samling blir avlyst ---------- */
+const passageOf = x => ({ book: x.book || null, ch_from: x.ch_from || null, ch_to: x.ch_to || null, verses: x.verses || null, topic: x.topic || null });
+const hasPassage = ps => !!(BY[ps.book] && ps.ch_from);
+const passageText = ps => hasPassage(ps) ? ref(ps) + (ps.topic ? ' (' + ps.topic + ')' : '') : (ps.topic || 'ingen tekst');
+/** Teksten til den avlyste samlinga går til neste, og kvar tekst vidare eitt steg fram.
+    Stoppar ved første samling utan tekst (ho får teksten, og kjeda sluttar). Hoppar over arrangement og samlingar utan dato. */
+function shiftChain(m) {
+  if (!hasPassage(passageOf(m))) return { changes: [], leftover: null };
+  const key = x => x.date + (x.time || '');
+  const later = S.meetings
+    .filter(x => x.id !== m.id && isActive(x) && !isEvent(x) && !isDateOpen(x) && key(x) > key(m))
+    .sort((a, b) => key(a).localeCompare(key(b)));
+  const changes = [];
+  let carry = passageOf(m);
+  for (const x of later) {
+    const had = passageOf(x);
+    changes.push({ meeting: x, from: had, to: carry });
+    if (!hasPassage(had) && !had.topic) return { changes, leftover: null };
+    carry = had;
+  }
+  return { changes, leftover: changes.length ? carry : passageOf(m) };
+}
+let shiftPlan = null;
+function openShift(m) {
+  const plan = shiftChain(m);
+  if (!hasPassage(passageOf(m))) return;
+  shiftPlan = { meeting: m, ...plan };
+  $('#shiftIntro').textContent = `Samlinga ${fmtLong(m.date)} skulle lese ${passageText(passageOf(m))}.`;
+  $('#shiftList').replaceChildren(...plan.changes.map(c => h('div', { class: 'item' },
+    h('span', { class: 'd', text: fmtShort(c.meeting.date) }),
+    h('div', { class: 'main' }, h('span', {}, h('s', { class: 'muted', text: passageText(c.from) }), ' → ', h('b', { class: 'verse', text: passageText(c.to) }))),
+    h('span'))));
+  $('#shiftYes').hidden = !plan.changes.length;
+  $('#shiftNote').textContent = !plan.changes.length
+    ? 'Det er ingen planlagde samlingar etter denne. Neste gong de planlegg ei samling, blir denne teksten foreslått.'
+    : plan.leftover ? `${passageText(plan.leftover)} blir då til overs, og blir foreslått neste gong de planlegg ei samling.` : '';
+  $('#shiftNo').textContent = plan.changes.length ? 'Behald som det er' : 'OK';
+  $('#shiftDlg').showModal();
+}
+$('#shiftNo').addEventListener('click', () => { shiftPlan = null; $('#shiftDlg').close(); });
+$('#shiftYes').addEventListener('click', async () => {
+  if (!shiftPlan) return;
+  const btn = $('#shiftYes'); btn.disabled = true;
+  let ok = true;
+  for (const c of shiftPlan.changes) {
+    const row = { ...c.meeting, ...c.to }; delete row.created_by; delete row.updated_at;
+    if (!await run(store.saveMeeting(row))) { ok = false; break; }
+  }
+  if (ok && shiftPlan.changes.length) {
+    const first = shiftPlan.changes[0].meeting;
+    await run(store.addComment({ meeting_id: first.id,
+      body: `Lesinga er skuva fordi samlinga ${fmtLong(shiftPlan.meeting.date)} vart avlyst. Vi les ${passageText(shiftPlan.changes[0].to)} denne gongen.` }));
+  }
+  btn.disabled = false; shiftPlan = null; $('#shiftDlg').close(); reload();
+});
 
 function stat(n, label) { return h('div', { class: 'stat' }, h('span', { class: 'n', text: S.loaded ? n : '–' }), h('span', { class: 'muted', text: label })); }
 
@@ -1703,9 +1760,11 @@ $('#meetingForm').addEventListener('submit', async e => {
   }
   if (editing) row.id = editing.id;
   const wasPostponed = editing && editing.status === 'postponed' && status === 'planned';
+  const nowCancelled = editing && editing.status !== 'cancelled' && status === 'cancelled';
   if (await run(store.saveMeeting(row))) {
     if (wasPostponed) await run(store.addComment({ meeting_id: editing.id, body: `Ny dato for den utsette samlinga: ${fmtLong(row.date)}.` }));
     $('#meetingDlg').close(); reload();
+    if (nowCancelled) openShift({ ...editing, ...row });
   }
 });
 function syncStatusNote() { $('#mStatusNoteWrap').hidden = $('#mStatus').value === 'planned'; }
