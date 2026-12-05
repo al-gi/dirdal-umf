@@ -27,7 +27,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&family=Literata:ital,opsz,wght@1,7..72,400&display=swap">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-<link rel="stylesheet" href="styles.css?v=20261205c">
+<link rel="stylesheet" href="styles.css?v=20261205e">
 </head>
 <body>
 <header class="appbar">
@@ -287,6 +287,11 @@
 <dialog id="meetingDlg">
   <form class="stack" id="meetingForm">
     <h2 id="meetingTitle">Ny samling</h2>
+    <nav class="seg kind-seg" role="tablist" aria-label="Type">
+      <button type="button" role="tab" data-kind-pick="meeting" aria-selected="true">Bibelgruppe</button>
+      <button type="button" role="tab" data-kind-pick="event" aria-selected="false">Arrangement</button>
+    </nav>
+    <label class="f" id="mEventTitleWrap" hidden>Namn på arrangementet<input id="mEventTitle" maxlength="120" placeholder="t.d. Julemøte, Fjelltur, Grillkveld"></label>
     <div class="grid2">
       <label class="f">Dato<input type="date" id="mDate" required></label>
       <label class="f">Klokka<input type="time" id="mTime"></label>
@@ -302,8 +307,8 @@
       <label class="f" id="mStatusNoteWrap" hidden>Grunn (valfritt)<input id="mStatusNote" maxlength="200" placeholder="t.d. sjukdom, fotballkamp"></label>
     </div>
     <fieldset class="passage">
-      <legend>Tekst vi les</legend>
-      <div class="row"><span class="hint" id="suggestHint"></span><button type="button" class="btn link" id="suggestBtn">Hald fram der vi slapp</button></div>
+      <legend id="passageLegend">Tekst vi les</legend>
+      <div class="row" id="suggestRow"><span class="hint" id="suggestHint"></span><button type="button" class="btn link" id="suggestBtn">Hald fram der vi slapp</button></div>
       <label class="f">Bok
         <select id="mBook"><option value="">Ingen bibeltekst</option></select>
       </label>
@@ -316,7 +321,7 @@
       <div class="preview verse" id="mPreview"></div>
       <label class="f">Tema eller anna lesestoff<input id="mTopic" placeholder="Valfritt" maxlength="200"></label>
     </fieldset>
-    <label class="f">Hos kven<input id="mHost" placeholder="Namn eller familie" maxlength="80" list="hostOptions"></label>
+    <label class="f" id="mHostLabel">Hos kven<input id="mHost" placeholder="Namn eller familie" maxlength="80" list="hostOptions"></label>
     <datalist id="hostOptions"></datalist>
     <label class="f">Notat<textarea id="mNote" placeholder="Ta med, kva vi snakka om …" maxlength="4000"></textarea></label>
     <div class="row">
@@ -457,16 +462,16 @@
 </dialog>
 
 <!-- ?v= tvingar nettlesaren til å hente nye filer etter ei oppdatering; aukast ved kvar endring -->
-<script src="config.js?v=20261205c"></script>
-<script src="bible.js?v=20261205c"></script>
-<script src="verses.js?v=20261205c"></script>
-<script src="places.js?v=20261205c"></script>
-<script src="notes.js?v=20261205c"></script>
+<script src="config.js?v=20261205e"></script>
+<script src="bible.js?v=20261205e"></script>
+<script src="verses.js?v=20261205e"></script>
+<script src="places.js?v=20261205e"></script>
+<script src="notes.js?v=20261205e"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="app.js?v=20261205c"></script>
-<script src="pwa.js?v=20261205c"></script>
-<script src="push.js?v=20261205c"></script>
+<script src="app.js?v=20261205e"></script>
+<script src="pwa.js?v=20261205e"></script>
+<script src="push.js?v=20261205e"></script>
 <script>
   // Står både innlogging og app skjult etter nokre sekund, har noko gått gale under lasting
   setTimeout(function () {

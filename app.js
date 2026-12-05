@@ -79,7 +79,8 @@ function supabaseStore() {
       return { meetings: ok(m), threads: ok(t), profiles: ok(p), info: ok(i), members: ok(mb), readings: soft(r), wiki: soft(w),
         attendance: soft(at), comments: soft(cm), votes: soft(pv), verses: soft(vs), podcasts: soft(pc), pollOptions: soft(po), pollVotes: soft(pvt),
         needsUpdate: [r, w].some(x => x.error) ? 'oppdatering-2.sql' : [at, cm, pv].some(x => x.error) ? 'oppdatering-3.sql' : vs.error ? 'oppdatering-4.sql'
-          : (m.data && m.data.length && !('status' in m.data[0])) ? 'oppdatering-5.sql' : pc.error ? 'oppdatering-9.sql' : (po.error || pvt.error) ? 'oppdatering-10.sql' : null };
+          : (m.data && m.data.length && !('status' in m.data[0])) ? 'oppdatering-5.sql' : pc.error ? 'oppdatering-9.sql' : (po.error || pvt.error) ? 'oppdatering-10.sql'
+          : (m.data && m.data.length && !('kind' in m.data[0])) ? 'oppdatering-11.sql' : null };
     },
     // Besøksteljing (oppdatering-7.sql). Feil her skal aldri stoppe sida.
     async logVisit() { await sb.rpc('log_visit'); },
@@ -319,6 +320,9 @@ function chapterLinks(m) {
 
 /* Status på samlingar: planned (vanleg), postponed (utsett, ny dato ikkje bestemt), cancelled (avlyst) */
 const isActive = m => !m.status || m.status === 'planned';
+/** Arrangement (julemøte, tur, fest …) i staden for vanleg bibelgruppe. */
+const isEvent = m => m && m.kind === 'event';
+const eventName = m => (m.title || '').trim() || 'Arrangement';
 const STATUS_LABEL = { postponed: 'Utsett', cancelled: 'Avlyst' };
 
 /** future: planlagde frå i dag; past: alt før i dag utanom utsette (avlyste med, for historikken); postponed: utsette */
@@ -740,7 +744,8 @@ function renderPager(current) {
     h('button', { type: 'button', class: 'pg-arrow', 'aria-label': 'Førre samling', disabled: i === 0 || null, onclick: () => go(list[i - 1]) }, '‹'),
     h('div', { class: 'pg-list', role: 'tablist' }, list.map((m, k) => h('button', {
       type: 'button', role: 'tab', 'aria-selected': String(k === i), class: 'pg-item',
-      title: (m.status === 'postponed' ? 'Utsett' : cap(fmtLong(m.date))) + (ref(m) ? ' · ' + ref(m) : ''),
+      title: (m.status === 'postponed' ? 'Utsett' : cap(fmtLong(m.date))) + (isEvent(m) ? ' · ' + eventName(m) : ref(m) ? ' · ' + ref(m) : ''),
+      'data-kind': isEvent(m) ? 'event' : null,
       onclick: () => go(m),
     }, k === 0 ? 'Neste' : m.status === 'postponed' ? 'Utsett' : fmt(m.date, { day: 'numeric', month: 'short' })))),
     h('button', { type: 'button', class: 'pg-arrow', 'aria-label': 'Neste samling', disabled: i === list.length - 1 || null, onclick: () => go(list[i + 1]) }, '›'));
@@ -832,8 +837,8 @@ function icsEvent(m) {
   }
   const off = STATUS_LABEL[m.status];
   if (off) lines.push('STATUS:CANCELLED');
-  lines.push('SUMMARY:' + icsText((off ? off.toUpperCase() + ': ' : '') + groupName + (r ? ': ' + r : '')));
-  const desc = [r && 'Les: ' + r, r && 'På nett: ' + bibleUrl(m.book, m.ch_from), m.topic, m.host && 'Hos ' + m.host, m.note].filter(Boolean).join('\n');
+  lines.push('SUMMARY:' + icsText((off ? off.toUpperCase() + ': ' : '') + (isEvent(m) ? eventName(m) + ' – ' + groupName : groupName + (r ? ': ' + r : ''))));
+  const desc = [r && 'Les: ' + r, r && 'På nett: ' + bibleUrl(m.book, m.ch_from), m.topic, m.host && (isEvent(m) ? 'Stad: ' : 'Hos ') + m.host, m.note].filter(Boolean).join('\n');
   if (desc) lines.push('DESCRIPTION:' + icsText(desc));
   if (m.host) lines.push('LOCATION:' + icsText(member && member.address ? `${m.host}, ${fullAddress(member)}` : m.host));
   // Påminning dagen før (kl. 18 dagen før for samlingar utan klokkeslett)
@@ -944,7 +949,7 @@ function renderSoon() {
   const r = ref(next, true);
   const mine = S.attendance.find(a => a.meeting_id === next.id && a.user_id === meId());
   el.replaceChildren(
-    h('b', { text: when + ': samling' + (next.host ? ' hos ' + next.host : '') + '.' }),
+    h('b', { text: when + ': ' + (isEvent(next) ? eventName(next) + (next.host ? ', ' + next.host : '') : 'samling' + (next.host ? ' hos ' + next.host : '')) + '.' }),
     ...[r ? h('span', {}, 'Vi les ', h('a', { href: bibleUrl(next.book, next.ch_from), target: '_blank', rel: 'noopener', text: r }), '.') : null,
       mine ? null : h('button', { type: 'button', class: 'btn small', onclick: () => { showTab('oversikt'); $('#rsvpBlock').scrollIntoView({ block: 'center' }); } }, 'Svar om du kjem'),
     ].filter(Boolean));
@@ -1044,18 +1049,20 @@ function renderOverview() {
     // Hovudkortet: berre det praktiske – når, kvar, kva vi les
     const hostMember = next.host && S.members.find(x => x.name.toLowerCase() === next.host.trim().toLowerCase() && x.address);
     const r = ref(next, true);
-    box.append(h('article', { class: 'next hero' },
+    const ev = isEvent(next);
+    box.append(h('article', { class: 'next hero' + (ev ? ' event' : '') },
       h('div', { class: 'hero-top' },
-        h('span', { class: 'rel', text: relDays(next.date) }),
+        h('span', { class: 'hero-badges' }, h('span', { class: 'rel', text: relDays(next.date) }), ev ? h('span', { class: 'rel kind', text: 'Arrangement' }) : null),
         h('button', { class: 'btn ghost small', onclick: () => openMeeting(next) }, 'Endre')),
+      ev ? h('div', { class: 'event-title', text: eventName(next) }) : null,
       h('div', { class: 'when', text: cap(fmtLong(next.date)) }),
       next.time ? h('div', { class: 'time', text: 'kl. ' + next.time.slice(0, 5).replace(':', '.') }) : null,
       h('div', { class: 'facts' },
-        h('div', { class: 'fact' }, h('span', { class: 'fact-k', text: 'Hos' }),
+        h('div', { class: 'fact' }, h('span', { class: 'fact-k', text: ev ? 'Kvar' : 'Hos' }),
           h('span', { class: 'fact-v' }, next.host || 'Ikkje bestemt enno',
             hostMember ? h('a', { class: 'fact-link', href: mapsUrl(hostMember), target: '_blank', rel: 'noopener', text: fullAddress(hostMember) + ' ↗' }) : null)),
-        h('div', { class: 'fact' }, h('span', { class: 'fact-k', text: 'Les' }),
-          h('span', { class: 'fact-v' }, r || next.topic || 'Ikkje bestemt enno', r && next.topic ? h('span', { class: 'fact-sub', text: next.topic }) : null)),
+        !ev || r || next.topic ? h('div', { class: 'fact' }, h('span', { class: 'fact-k', text: 'Les' }),
+          h('span', { class: 'fact-v' }, r || next.topic || 'Ikkje bestemt enno', r && next.topic ? h('span', { class: 'fact-sub', text: next.topic }) : null)) : null,
         next.note ? h('div', { class: 'fact' }, h('span', { class: 'fact-k', text: 'Notat' }), h('span', { class: 'fact-v prose' }, linkify(next.note))) : null),
       h('div', { class: 'hero-actions' },
         r ? h('button', { class: 'btn light', onclick: () => { S.textMeetingId = next.id; showTab('lesing'); renderMap(first); } }, 'Les teksten og sjå kartet') : null,
@@ -1075,7 +1082,7 @@ function renderOverview() {
   $('#laterBlock').hidden = !later.length;
   $('#laterList').replaceChildren(...later.map(meetingRow));
 
-  const held = past.filter(isActive);
+  const held = past.filter(m => isActive(m) && !isEvent(m));
   const map = readingMap();
   const read = Object.values(map).reduce((s, b) => s + Object.values(b).filter(c => c.state === 'read').length, 0);
   const hosts = new Set(held.map(m => (m.host || '').trim().toLowerCase()).filter(Boolean)).size;
@@ -1102,10 +1109,11 @@ function meetingRow(m) {
     h('span', { class: 'd', text: fmtShort(m.date) }),
     h('div', { class: 'main' },
       label ? h('span', { class: 'badge ' + m.status, text: label + (m.status === 'postponed' ? ', ny dato ikkje bestemt' : '') + (m.status_note ? ': ' + m.status_note : '') }) : null,
+      isEvent(m) ? h('span', { class: 'event-row' }, h('span', { class: 'badge event', text: 'Arrangement' }), h('b', { text: eventName(m) })) : null,
       r ? h('a', { class: 'verse', href: bibleUrl(m.book, m.ch_from), target: '_blank', rel: 'noopener', title: 'Les på bibel.no', text: r }) : null,
       m.topic ? h('span', { class: r ? '' : 'verse', text: m.topic }) : null,
-      !r && !m.topic ? h('span', { class: 'muted', text: 'Ingen tekst registrert' }) : null,
-      m.host ? h('span', { class: 'muted', text: 'Hos ' + m.host }) : null,
+      !r && !m.topic && !isEvent(m) ? h('span', { class: 'muted', text: 'Ingen tekst registrert' }) : null,
+      m.host ? h('span', { class: 'muted', text: (isEvent(m) ? 'Stad: ' : 'Hos ') + m.host }) : null,
       m.note ? h('span', { class: 'note' }, linkify(m.note)) : null,
       BY[m.book] && m.ch_from && m.date >= today() && m.status !== 'cancelled'
         ? h('button', { type: 'button', class: 'btn link textlink', onclick: () => { S.textMeetingId = m.id; showTab('lesing'); renderMap(nextMeeting()); } }, 'Om teksten, kart og bilete →')
@@ -1209,7 +1217,7 @@ function renderReading() {
 
   const { past } = split();
   const tally = {};
-  for (const m of past.filter(isActive)) {
+  for (const m of past.filter(m => isActive(m) && !isEvent(m))) {
     const k = (m.host || '').trim(); if (!k) continue;
     (tally[k.toLowerCase()] ||= { name: k, n: 0, last: m.date }).n++;
   }
@@ -1431,6 +1439,29 @@ $('#memberForm').addEventListener('submit', async e => {
 });
 
 let editing = null;
+/* Samling eller arrangement i skjemaet */
+let meetingKind = 'meeting';
+function setKind(kind) {
+  meetingKind = kind;
+  const ev = kind === 'event';
+  document.querySelectorAll('[data-kind-pick]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.kindPick === kind)));
+  $('#mEventTitleWrap').hidden = !ev;
+  $('#mEventTitle').required = ev;
+  $('#mHostLabel').firstChild.textContent = ev ? 'Stad' : 'Hos kven';
+  $('#mHost').placeholder = ev ? 't.d. bedehuset, hjå Trygve, Dirdalsstranda' : 'Namn eller familie';
+  $('#passageLegend').textContent = ev ? 'Bibeltekst (valfritt)' : 'Tekst vi les';
+  $('#suggestRow').hidden = ev;
+  const title = $('#meetingTitle').textContent;
+  if (/^(Ny|Nytt|Endre) /.test(title)) $('#meetingTitle').textContent = title.startsWith('Endre') ? (ev ? 'Endre arrangement' : 'Endre samling') : (ev ? 'Nytt arrangement' : 'Ny samling');
+}
+document.querySelectorAll('[data-kind-pick]').forEach(b => b.addEventListener('click', () => {
+  const was = meetingKind;
+  setKind(b.dataset.kindPick);
+  // Byter ein til arrangement på ei ny samling, fjernar vi den foreslegne bibelteksten
+  if (!editing && was === 'meeting' && meetingKind === 'event') { mBook.value = ''; syncPassage(1, 1); updatePreview(); markSpan(); }
+  if (!editing && was === 'event' && meetingKind === 'meeting' && !mBook.value) applySuggestion();
+}));
+
 function openMeeting(m, opts = {}) {
   editing = m;
   $('#meetingTitle').textContent = opts.reschedule ? 'Set ny dato' : m ? 'Endre samling' : 'Ny samling';
@@ -1445,10 +1476,12 @@ function openMeeting(m, opts = {}) {
   $('#mTopic').value = m ? (m.topic || '') : '';
   $('#mHost').value = m ? (m.host || '') : '';
   $('#mNote').value = m ? (m.note || '') : '';
+  $('#mEventTitle').value = m ? (m.title || '') : '';
+  setKind(m && isEvent(m) ? 'event' : 'meeting');
   const s = suggestNext();
   $('#suggestBtn').hidden = !s;
   $('#suggestHint').textContent = s ? `Sist: ${ref(s.after)}. Neste: ${BY[s.book].abbr} ${s.ch}` : '';
-  if (!m && s) applySuggestion();
+  if (!m && s && meetingKind === 'meeting') applySuggestion();
   updatePreview(); markSpan();
   const del = $('#mDelete'); del.hidden = !m; del.classList.remove('armed'); del.textContent = 'Slett';
   $('#meetingDlg').showModal();
@@ -1470,6 +1503,11 @@ $('#meetingForm').addEventListener('submit', async e => {
     verses: hasBook ? ($('#mVerses').value.trim() || null) : null,
     topic: $('#mTopic').value.trim() || null, host: $('#mHost').value.trim() || null, note: $('#mNote').value.trim() || null,
   };
+  // Type (oppdatering-11.sql); send berre når det trengst eller kolonnen finst
+  if (meetingKind === 'event' || S.meetings.some(x => 'kind' in x)) {
+    row.kind = meetingKind;
+    row.title = meetingKind === 'event' ? ($('#mEventTitle').value.trim() || null) : null;
+  }
   const status = $('#mStatus').value;
   // Statusfelta finst først etter oppdatering-5.sql; send dei berre når dei trengst eller finst
   if (status !== 'planned' || S.meetings.some(x => 'status' in x)) {

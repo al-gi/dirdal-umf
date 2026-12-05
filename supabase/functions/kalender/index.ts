@@ -29,7 +29,7 @@ const pad = (n: number) => String(n).padStart(2, '0');
 const wall = (d: Date) => `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}00`;
 
 type Meeting = { id: string; date: string; time: string | null; book: string | null; ch_from: number | null; ch_to: number | null;
-  verses: string | null; topic: string | null; host: string | null; note: string | null; status?: string | null };
+  verses: string | null; topic: string | null; host: string | null; note: string | null; status?: string | null; kind?: string | null; title?: string | null };
 
 function ref(m: Meeting) {
   if (!m.book || !BOOKS[m.book]) return '';
@@ -74,9 +74,10 @@ Deno.serve(async (req) => {
     // Utsett/avlyst: står att i kalenderen som avlyst, utan påminning
     const off = m.status === 'cancelled' ? 'AVLYST' : m.status === 'postponed' ? 'UTSETT' : '';
     if (off) lines.push('STATUS:CANCELLED');
-    lines.push('SUMMARY:' + text((off ? off + ': ' : '') + name + (r ? ': ' + r : '')));
+    const ev = m.kind === 'event';
+    lines.push('SUMMARY:' + text((off ? off + ': ' : '') + (ev ? (m.title || 'Arrangement') + ' – ' + name : name + (r ? ': ' + r : ''))));
     const url = m.book && m.ch_from ? `https://bibel.no/nettbibelen/les/nn-2011/${m.book}/${m.book}.${m.ch_from}` : '';
-    const desc = [r && 'Les: ' + r, url && 'På nett: ' + url, m.topic, host && 'Hos ' + host, m.note].filter(Boolean).join('\n');
+    const desc = [r && 'Les: ' + r, url && 'På nett: ' + url, m.topic, host && (ev ? 'Stad: ' : 'Hos ') + host, m.note].filter(Boolean).join('\n');
     if (desc) lines.push('DESCRIPTION:' + text(desc));
     if (host) {
       const addr = mem?.address ? `, ${mem.address}, ${[mem.postcode, mem.place].filter(Boolean).join(' ')}` : '';
