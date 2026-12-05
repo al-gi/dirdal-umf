@@ -449,7 +449,53 @@ function render() {
   $('#profileBtn').textContent = (myName.match(/\p{L}+/gu) || []).slice(0, 2).map(w => w[0].toUpperCase()).join('') || '?';
   $('#profileBtn').title = myName + ' – profil og kalender';
   renderOverview(); renderReading(); renderForum(); renderMembers(); renderWiki();
-  renderDaily(); renderVerseBank(); renderSoon();
+  renderDaily(); renderVerseBank(); renderSoon(); renderVoteBanner();
+  if (S.loaded && pendingVoteLink) { const id = pendingVoteLink; pendingVoteLink = null; goToVote(id); }
+}
+
+/* ---------- Varsel øvst: opne avstemmingar du ikkje har stemt i ---------- */
+/** Lenkjer: #stem-<id> for avstemming på samling, #stem-f-<id> for avstemming i forumet. Kan delast. */
+let pendingVoteLink = /^#stem-/.test(location.hash) ? location.hash.slice(6) : null;
+if (pendingVoteLink) history.replaceState(null, '', location.pathname + location.search);
+window.addEventListener('hashchange', () => {
+  if (!/^#stem-/.test(location.hash)) return;
+  const id = location.hash.slice(6);
+  history.replaceState(null, '', location.pathname + location.search);
+  if (S.loaded) goToVote(id); else pendingVoteLink = id;
+});
+function openVotes() {
+  const me = meId(); if (!me) return [];
+  const upcoming = upcomingMeetings();
+  const meeting = S.mPolls.filter(p => !p.closed && !S.mPollVotes.some(v => v.poll_id === p.id && v.user_id === me))
+    .map(p => ({ p, m: upcoming.find(m => m.id === p.meeting_id) })).filter(x => x.m)
+    .map(({ p, m }) => ({ id: p.id, q: p.question, what: isEvent(m) ? eventName(m) : 'samlinga ' + (isDateOpen(m) ? '(dato ikkje bestemt)' : fmtShort(m.date)) }));
+  const forum = S.threads.filter(t => !t.poll_closed && S.pollOptions.some(o => o.thread_id === t.id) && !S.pollVotes.some(v => v.thread_id === t.id && v.user_id === me))
+    .map(t => ({ id: 'f-' + t.id, q: t.title, what: 'forumet' }));
+  return [...meeting, ...forum];
+}
+function renderVoteBanner() {
+  const el = $('#voteBanner');
+  const list = S.loaded ? openVotes() : [];
+  el.hidden = !list.length;
+  if (!list.length) return;
+  el.replaceChildren(
+    h('b', { text: list.length === 1 ? 'Du har ikkje stemt enno:' : `Du har ikkje stemt i ${list.length} avstemmingar:` }),
+    h('span', { class: 'vote-links' }, ...list.map(v => h('a', { href: '#stem-' + v.id, class: 'vote-link',
+      onclick: e => { e.preventDefault(); goToVote(v.id); } }, h('span', { text: v.q }), h('span', { class: 'vote-what', text: ' · ' + v.what }), ' →'))));
+}
+function goToVote(id) {
+  if (id.startsWith('f-')) {
+    const t = S.threads.find(x => x.id === id.slice(2)); if (!t) return;
+    showTab('forum'); openThread(t.id); return;
+  }
+  const p = S.mPolls.find(x => x.id === id); if (!p) return;
+  S.viewMeetingId = p.meeting_id;
+  showTab('oversikt'); render();
+  setTimeout(() => {
+    const el = document.querySelector(`.mpoll[data-poll="${p.id}"]`) || $('#pollBlock');
+    el.scrollIntoView({ block: 'center' });
+    el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+  }, 50);
 }
 
 /** Tekst med klikkbare lenkjer, utan å tolke HTML. */
@@ -859,7 +905,7 @@ function meetingPollView(p, m) {
       !p.closed && (o.added_by === meId() || own) && !ids.length ? h('button', { type: 'button', class: 'btn link small mpoll-del', title: 'Fjern alternativet',
         onclick: () => run(store.deleteMeetingPollOption(o.id)).then(reload) }, '✕') : null);
   });
-  return h('div', { class: 'mpoll poll' + (p.closed ? ' closed' : '') },
+  return h('div', { class: 'mpoll poll' + (p.closed ? ' closed' : ''), 'data-poll': p.id },
     h('div', { class: 'poll-head' },
       h('span', { class: 'mpoll-q' }, h('span', { class: 'badge poll', text: POLL_KIND[p.kind] || 'Avstemming' }), h('b', { text: p.question })),
       h('span', { class: 'hint', text: p.closed ? 'Avslutta' : (p.multi ? 'Kryss av for alt som passar' : 'Vel eitt alternativ') + (mineAny ? '' : ' · du har ikkje stemt') })),

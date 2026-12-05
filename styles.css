@@ -473,3 +473,13 @@ label.check input{width:1.05rem;height:1.05rem;margin-top:.2rem;accent-color:var
 .mp-opt input{flex:1;min-width:0}
 .mp-opt.date input[type="time"]{flex:0 1 7.5rem}
 @media (max-width:520px){.mpoll-opt{grid-template-columns:1fr auto}.mpoll-choose{grid-column:1 / -1;justify-self:start}}
+
+/* Varsel om avstemmingar */
+.vote-banner{display:flex;flex-direction:column;gap:.4rem;margin:0 auto 1rem;max-width:var(--maxw,760px);background:color-mix(in srgb,var(--verse) 14%,var(--surface));border:1px solid color-mix(in srgb,var(--verse) 45%,transparent);border-radius:var(--r-sm);padding:.75rem 1rem;font-size:.95rem}
+.vote-banner b{color:var(--ink)}
+.vote-links{display:flex;flex-direction:column;gap:.25rem}
+.vote-link{font-weight:700;color:var(--ink);text-decoration:none}
+.vote-link:hover{text-decoration:underline}
+.vote-what{font-weight:400;color:var(--muted)}
+.mpoll.flash{animation:pollflash 2s ease-out}
+@keyframes pollflash{0%,40%{box-shadow:0 0 0 3px var(--accent)}100%{box-shadow:0 0 0 0 transparent}}
