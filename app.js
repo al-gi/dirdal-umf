@@ -333,6 +333,10 @@ function split() {
 }
 /** Den samlinga som står øvst: ei utsett samling går føre, sidan ho ventar på ny dato. */
 function nextMeeting() { const s = split(); return s.postponed[0] || s.future[0]; }
+/** Alle komande samlingar (utsette først), som ein kan bla mellom på oversikta. */
+function upcomingMeetings() { const s = split(); return [...s.postponed, ...s.future]; }
+/** Samlinga som er vald øvst på oversikta; elles den neste. */
+function viewedMeeting() { const list = upcomingMeetings(); return list.find(m => m.id === S.viewMeetingId) || list[0]; }
 
 /** Per bok: kapittel → {state: 'read'|'plan', date} */
 function readingMap() {
@@ -652,7 +656,7 @@ function renderRsvp(next) {
   $('#rsvpList').replaceChildren(...groups);
 }
 document.querySelectorAll('[data-rsvp]').forEach(b => b.addEventListener('click', async () => {
-  const next = nextMeeting();
+  const next = viewedMeeting();
   if (!next || !isActive(next)) return;
   const mine = (S.attendance.find(a => a.meeting_id === next.id && a.user_id === meId()) || {}).status;
   if (await run(store.setAttendance(next.id, mine === b.dataset.rsvp ? null : b.dataset.rsvp))) reload();
@@ -703,7 +707,7 @@ function moveBtn(next, c) {
 }
 $('#talkForm').addEventListener('submit', async e => {
   e.preventDefault();
-  const next = nextMeeting();
+  const next = viewedMeeting();
   const body = $('#talkBody').value.trim(), date = $('#talkDate').value, time = $('#talkTime').value;
   if (!next || (!body && !date)) return;
   if (await run(store.addComment({ meeting_id: next.id, body, proposed_date: date || null, proposed_time: date ? (time || null) : null }))) {
@@ -723,6 +727,27 @@ function podcastSource(url) {
   const hit = PODCAST_SOURCES.find(([re]) => re.test(host));
   return hit ? hit[1] : host;
 }
+/* Bla mellom komande samlingar i overskrifta «Neste samling» */
+function renderPager(current) {
+  const list = S.loaded ? upcomingMeetings() : [];
+  const pager = $('#meetingPager');
+  pager.hidden = list.length < 2;
+  const i = Math.max(0, list.indexOf(current));
+  $('#nextHeading').textContent = i === 0 ? 'Neste samling' : 'Seinare samling';
+  if (pager.hidden) return;
+  const go = m => { S.viewMeetingId = m.id; render(); };
+  pager.replaceChildren(
+    h('button', { type: 'button', class: 'pg-arrow', 'aria-label': 'Førre samling', disabled: i === 0 || null, onclick: () => go(list[i - 1]) }, '‹'),
+    h('div', { class: 'pg-list', role: 'tablist' }, list.map((m, k) => h('button', {
+      type: 'button', role: 'tab', 'aria-selected': String(k === i), class: 'pg-item',
+      title: (m.status === 'postponed' ? 'Utsett' : cap(fmtLong(m.date))) + (ref(m) ? ' · ' + ref(m) : ''),
+      onclick: () => go(m),
+    }, k === 0 ? 'Neste' : m.status === 'postponed' ? 'Utsett' : fmt(m.date, { day: 'numeric', month: 'short' })))),
+    h('button', { type: 'button', class: 'pg-arrow', 'aria-label': 'Neste samling', disabled: i === list.length - 1 || null, onclick: () => go(list[i + 1]) }, '›'));
+  const sel = pager.querySelector('[aria-selected="true"]');
+  if (sel) sel.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
 /* Samtale og podkastar til neste samling deler eitt kort med faner */
 function renderDiscuss() {
   const card = $('#discussCard');
@@ -763,7 +788,7 @@ function renderPodcasts(next) {
 }
 $('#podForm').addEventListener('submit', async e => {
   e.preventDefault();
-  const next = nextMeeting();
+  const next = viewedMeeting();
   // Kopierte lenkjer kan ha linjeskift i seg og sporingsparametrar på slutten
   let url = $('#podUrl').value.replace(/\s+/g, '');
   if (!next || !url) return;
@@ -991,7 +1016,9 @@ function readingBlock(m) {
 
 function renderOverview() {
   const { future, past, postponed } = split();
-  const next = nextMeeting();
+  const next = viewedMeeting();
+  const first = nextMeeting();
+  renderPager(next);
   const box = $('#nextBox'); box.replaceChildren();
   $('#nextActions').replaceChildren(next ? h('button', { class: 'btn link', onclick: () => openMeeting(null) }, 'Planlegg ei til') : '');
   if (!S.loaded) {
@@ -1031,20 +1058,20 @@ function renderOverview() {
           h('span', { class: 'fact-v' }, r || next.topic || 'Ikkje bestemt enno', r && next.topic ? h('span', { class: 'fact-sub', text: next.topic }) : null)),
         next.note ? h('div', { class: 'fact' }, h('span', { class: 'fact-k', text: 'Notat' }), h('span', { class: 'fact-v prose' }, linkify(next.note))) : null),
       h('div', { class: 'hero-actions' },
-        r ? h('button', { class: 'btn light', onclick: () => { showTab('lesing'); } }, 'Les teksten og sjå kartet') : null,
+        r ? h('button', { class: 'btn light', onclick: () => { S.textMeetingId = next.id; showTab('lesing'); renderMap(first); } }, 'Les teksten og sjå kartet') : null,
         h('button', { class: 'btn ghost', onclick: () => downloadIcs([next], 'samling-' + next.date + '.ics') }, 'Legg i kalender'))),
       h('div', { class: 'statusrow' },
         h('span', { class: 'hint', text: 'Kan de ikkje møtast denne dagen?' }),
         h('span', { class: 'btns' }, statusBtn(next, 'postponed', 'Utsett'), statusBtn(next, 'cancelled', 'Avlys'))));
   }
-  renderMap(S.loaded ? next : null);
+  renderMap(S.loaded ? first : null);
   renderRsvp(S.loaded ? next : null);
   renderTalk(S.loaded ? next : null);
   renderPodcasts(S.loaded ? next : null);
   renderDiscuss();
   renderCalendar();
   const cancelledAhead = S.meetings.filter(m => m.status === 'cancelled' && m.date >= today());
-  const later = [...postponed.slice(1), ...[...future, ...cancelledAhead].sort((a, b) => a.date.localeCompare(b.date))].filter(m => m !== next);
+  const later = [...postponed.slice(1), ...[...future, ...cancelledAhead].sort((a, b) => a.date.localeCompare(b.date))].filter(m => m !== first);
   $('#laterBlock').hidden = !later.length;
   $('#laterList').replaceChildren(...later.map(meetingRow));
 
@@ -1052,9 +1079,9 @@ function renderOverview() {
   const map = readingMap();
   const read = Object.values(map).reduce((s, b) => s + Object.values(b).filter(c => c.state === 'read').length, 0);
   const hosts = new Set(held.map(m => (m.host || '').trim().toLowerCase()).filter(Boolean)).size;
-  const first = held.length ? held[held.length - 1].date : null;
+  const firstHeld = held.length ? held[held.length - 1].date : null;
   $('#stats').replaceChildren(
-    stat(held.length, 'samlingar' + (first ? ' sidan ' + fmtShort(first) : '')),
+    stat(held.length, 'samlingar' + (firstHeld ? ' sidan ' + fmtShort(firstHeld) : '')),
     stat(read, 'kapittel lese'),
     stat(hosts, 'ulike vertar'));
 

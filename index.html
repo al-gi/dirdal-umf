@@ -27,7 +27,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&family=Literata:ital,opsz,wght@1,7..72,400&display=swap">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-<link rel="stylesheet" href="styles.css?v=20261205b">
+<link rel="stylesheet" href="styles.css?v=20261205c">
 </head>
 <body>
 <header class="appbar">
@@ -109,7 +109,7 @@
 
       <!-- Alt som gjeld neste samling, samla -->
       <section class="group group-next" aria-labelledby="nextHeading">
-        <div class="sec-head"><h2 id="nextHeading">Neste samling</h2><span id="nextActions"></span></div>
+        <div class="sec-head next-head"><h2 id="nextHeading">Neste samling</h2><nav class="pager" id="meetingPager" aria-label="Bla mellom samlingar" hidden></nav><span id="nextActions"></span></div>
         <div id="nextBox"></div>
         <div class="card block" id="rsvpBlock" hidden>
           <div class="sec-head">
@@ -457,16 +457,16 @@
 </dialog>
 
 <!-- ?v= tvingar nettlesaren til å hente nye filer etter ei oppdatering; aukast ved kvar endring -->
-<script src="config.js?v=20261205b"></script>
-<script src="bible.js?v=20261205b"></script>
-<script src="verses.js?v=20261205b"></script>
-<script src="places.js?v=20261205b"></script>
-<script src="notes.js?v=20261205b"></script>
+<script src="config.js?v=20261205c"></script>
+<script src="bible.js?v=20261205c"></script>
+<script src="verses.js?v=20261205c"></script>
+<script src="places.js?v=20261205c"></script>
+<script src="notes.js?v=20261205c"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="app.js?v=20261205b"></script>
-<script src="pwa.js?v=20261205b"></script>
-<script src="push.js?v=20261205b"></script>
+<script src="app.js?v=20261205c"></script>
+<script src="pwa.js?v=20261205c"></script>
+<script src="push.js?v=20261205c"></script>
 <script>
   // Står både innlogging og app skjult etter nokre sekund, har noko gått gale under lasting
   setTimeout(function () {

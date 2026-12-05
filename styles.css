@@ -415,3 +415,23 @@ label.check input{width:1.05rem;height:1.05rem;margin-top:.2rem;accent-color:var
 .discuss-seg .count:empty{display:none}
 .discuss-seg button[aria-selected="true"] .count{background:var(--accent);color:var(--accent-ink)}
 @media (max-width:440px){.discuss .sec-head{flex-direction:column;align-items:stretch}.discuss-seg{width:100%}.discuss-seg button{flex:1}}
+
+/* Ramme rundt alt om samlinga på oversikta */
+.group-next{border:1.5px solid color-mix(in srgb,var(--accent) 35%,var(--line));background:color-mix(in srgb,var(--accent) 5%,var(--bg));border-radius:26px;padding:1rem 1rem 1.1rem}
+.group-next + .group{border-top:0;margin-top:.4rem}
+@media (max-width:440px){.group-next{margin-inline:-6px;padding:.85rem .7rem 1rem;border-radius:22px}}
+
+/* Bla mellom samlingar i overskrifta */
+.next-head{flex-wrap:nowrap}
+.next-head h2{flex:none}
+.next-head #nextActions{flex:none}
+.pager{flex:1 1 auto;min-width:0;display:flex;align-items:center;justify-content:center;gap:.3rem}
+.pg-list{display:flex;gap:.3rem;overflow-x:auto;scrollbar-width:none;padding:2px;min-width:0}
+.pg-list::-webkit-scrollbar{display:none}
+.pg-item{flex:none;border:1px solid var(--line);background:var(--surface);color:var(--muted);font-weight:700;font-size:.82rem;padding:.32rem .7rem;border-radius:999px;white-space:nowrap}
+.pg-item:hover{border-color:var(--accent);color:var(--ink)}
+.pg-item[aria-selected="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.pg-arrow{flex:none;width:32px;height:32px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--ink);font-size:1.2rem;line-height:1;display:grid;place-items:center;padding:0}
+.pg-arrow:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+.pg-arrow:disabled{opacity:.35;cursor:default}
+@media (max-width:560px){.next-head{flex-wrap:wrap}.pager{order:3;flex-basis:100%;justify-content:flex-start}}
