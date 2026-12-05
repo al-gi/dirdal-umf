@@ -406,10 +406,12 @@ function render() {
 /** Tekst med klikkbare lenkjer, utan å tolke HTML. */
 function linkify(text) {
   const frag = document.createDocumentFragment();
-  const re = /https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"»)]/g;
+  const re = /(?:https?:\/\/|www\.)[^\s<>()]+[^\s<>().,;:!?'"»)]/gi;
   let last = 0, m;
+  text = String(text ?? '');
   while ((m = re.exec(text))) {
-    frag.append(text.slice(last, m.index), h('a', { href: m[0], target: '_blank', rel: 'noopener', text: m[0] }));
+    const href = /^www\./i.test(m[0]) ? 'https://' + m[0] : m[0];
+    frag.append(text.slice(last, m.index), h('a', { href, target: '_blank', rel: 'noopener noreferrer', text: m[0] }));
     last = m.index + m[0].length;
   }
   frag.append(text.slice(last));
@@ -671,7 +673,7 @@ function renderTalk(next) {
     const isCurrent = isActive(next) && c.proposed_date === next.date && (c.proposed_time || '') === (next.time || '').slice(0, 5);
     return h('div', { class: 'post talk' },
       byline(c.author, c.created_at, c.author === meId() ? delBtn(() => run(store.deleteComment(c.id)).then(reload)) : null),
-      c.body ? h('div', { class: 'body', text: c.body }) : null,
+      c.body ? h('div', { class: 'body' }, linkify(c.body)) : null,
       c.proposed_date ? h('div', { class: 'proposal' + (isCurrent ? ' chosen' : '') },
         h('div', {},
           h('span', { class: 'label', text: isCurrent ? 'Valt dato' : 'Forslag til ny dag' }),
@@ -738,7 +740,7 @@ function renderPodcasts(next) {
         h('span', { class: 'pod-text' },
           h('span', { class: 'pod-title', text: p.title || src || p.url }),
           src && p.title ? h('span', { class: 'pod-src', text: src + ' ↗' }) : null)),
-      p.note ? h('div', { class: 'body', text: p.note }) : null,
+      p.note ? h('div', { class: 'body' }, linkify(p.note)) : null,
       byline(p.added_by, p.created_at, p.added_by === meId() ? delBtn(() => run(store.deletePodcast(p.id)).then(reload)) : null));
   }));
 }
@@ -856,8 +858,8 @@ function renderVerseBank() {
       h('span', { class: 'd', text: pname(v.added_by) }),
       h('div', { class: 'main' },
         h('a', { class: 'verse', href: bibleUrl(v.book, v.chapter), target: '_blank', rel: 'noopener', text: ref(bv) }),
-        v.body ? h('span', { text: v.body }) : null,
-        v.comment ? h('span', { class: 'note', text: v.comment }) : null),
+        v.body ? h('span', {}, linkify(v.body)) : null,
+        v.comment ? h('span', { class: 'note' }, linkify(v.comment)) : null),
       v.added_by === meId() ? delBtn(() => run(store.deleteVerse(v.id)).then(reload)) : h('span'));
   }));
 }
@@ -931,7 +933,7 @@ function renderMembers() {
         m.address ? h('a', { href: mapsUrl(m), target: '_blank', rel: 'noopener', text: fullAddress(m) + ' ↗' }) : null,
         m.phone ? h('a', { href: 'tel:' + m.phone.replace(/\s/g, ''), text: m.phone }) : null,
         m.email ? h('a', { href: 'mailto:' + m.email, text: m.email }) : null),
-      m.bio ? h('p', { class: 'bio', text: m.bio }) : null),
+      m.bio ? h('p', { class: 'bio' }, linkify(m.bio)) : null),
     h('button', { class: 'btn link', onclick: () => openMember(m) }, 'Endre'))));
 }
 
@@ -991,7 +993,7 @@ function renderOverview() {
       h('div', { class: 'when', text: 'Ny dato er ikkje bestemt' }),
       h('span', { class: 'muted', text: 'Var sett til ' + fmtLong(next.date) + '. Foreslå ein ny dag i samtalen under, eller trykk «Set ny dato».' }),
       h('dl', {},
-        next.status_note ? [h('dt', { class: 'label', text: 'Grunn' }), h('dd', { text: next.status_note })] : null,
+        next.status_note ? [h('dt', { class: 'label', text: 'Grunn' }), h('dd', {}, linkify(next.status_note))] : null,
         h('dt', { class: 'label', text: 'Les til då' }), h('dd', {}, readingBlock(next)),
         next.host ? [h('dt', { class: 'label', text: 'Hos' }), h('dd', { text: next.host })] : null)));
   } else {
@@ -1010,7 +1012,7 @@ function renderOverview() {
             hostMember ? h('a', { class: 'fact-link', href: mapsUrl(hostMember), target: '_blank', rel: 'noopener', text: fullAddress(hostMember) + ' ↗' }) : null)),
         h('div', { class: 'fact' }, h('span', { class: 'fact-k', text: 'Les' }),
           h('span', { class: 'fact-v' }, r || next.topic || 'Ikkje bestemt enno', r && next.topic ? h('span', { class: 'fact-sub', text: next.topic }) : null)),
-        next.note ? h('div', { class: 'fact' }, h('span', { class: 'fact-k', text: 'Notat' }), h('span', { class: 'fact-v prose', text: next.note })) : null),
+        next.note ? h('div', { class: 'fact' }, h('span', { class: 'fact-k', text: 'Notat' }), h('span', { class: 'fact-v prose' }, linkify(next.note))) : null),
       h('div', { class: 'hero-actions' },
         r ? h('button', { class: 'btn light', onclick: () => { showTab('lesing'); } }, 'Les teksten og sjå kartet') : null,
         h('button', { class: 'btn ghost', onclick: () => downloadIcs([next], 'samling-' + next.date + '.ics') }, 'Legg i kalender'))),
@@ -1043,7 +1045,7 @@ function renderOverview() {
     ? h('div', { class: 'notice prose' }, linkify(info.notice))
     : h('p', { class: 'muted', text: 'Her kan de leggje beskjedar og praktisk info, til dømes om turar, fest eller dugnad.' }));
   $('#infoBox').replaceChildren(info.about
-    ? h('p', { class: 'prose', text: info.about })
+    ? h('p', { class: 'prose' }, linkify(info.about))
     : h('p', { class: 'muted', text: 'Skriv kort om gruppa, så nye medlemer finn fram.' }));
 
 }
@@ -1059,7 +1061,7 @@ function meetingRow(m) {
       m.topic ? h('span', { class: r ? '' : 'verse', text: m.topic }) : null,
       !r && !m.topic ? h('span', { class: 'muted', text: 'Ingen tekst registrert' }) : null,
       m.host ? h('span', { class: 'muted', text: 'Hos ' + m.host }) : null,
-      m.note ? h('span', { class: 'note', text: m.note }) : null,
+      m.note ? h('span', { class: 'note' }, linkify(m.note)) : null,
       BY[m.book] && m.ch_from && m.date >= today() && m.status !== 'cancelled'
         ? h('button', { type: 'button', class: 'btn link textlink', onclick: () => { S.textMeetingId = m.id; showTab('lesing'); renderMap(nextMeeting()); } }, 'Om teksten, kart og bilete →')
         : null),
@@ -1154,7 +1156,7 @@ function renderReading() {
       rangeRows.length ? h('div', { class: 'block' }, h('span', { class: 'label', text: 'Registrert utan samling' }),
         h('div', { class: 'list' }, rangeRows.map(r => h('div', { class: 'item' },
           h('span', { class: 'd', text: r.read_on ? fmtShort(r.read_on) : 'Utan dato' }),
-          h('div', { class: 'main' }, h('span', { class: 'verse', text: `${sel.abbr} ${r.ch_from}–${r.ch_to}` }), r.note ? h('span', { class: 'note', text: r.note }) : null),
+          h('div', { class: 'main' }, h('span', { class: 'verse', text: `${sel.abbr} ${r.ch_from}–${r.ch_to}` }), r.note ? h('span', { class: 'note' }, linkify(r.note)) : null),
           delBtn(() => run(store.deleteReading(r.id)).then(reload)))))) : null,
       meetings.length ? h('div', { class: 'block' }, h('span', { class: 'label', text: 'Samlingar' }), h('div', { class: 'list' }, meetings.map(meetingRow))) : null,
     ].filter(Boolean));
@@ -1206,11 +1208,11 @@ function renderForum() {
   $('#threadHead').replaceChildren(h('article', { class: 'post op' },
     h('h2', { text: t.title }),
     byline(t.author, t.created_at, t.author === meId() ? delBtn(() => run(store.deleteThread(t.id)).then(okd => okd && closeThread())) : null),
-    t.body ? h('div', { class: 'body', text: t.body }) : null,
+    t.body ? h('div', { class: 'body' }, linkify(t.body)) : null,
     renderPoll(t)));
   $('#replyList').replaceChildren(...S.replies.map(r => h('div', { class: 'post' },
     byline(r.author, r.created_at, r.author === meId() ? delBtn(() => run(store.deleteReply(r.id)).then(loadReplies)) : null),
-    h('div', { class: 'body', text: r.body }))));
+    h('div', { class: 'body' }, linkify(r.body)))));
 }
 
 /* ---------- Avstemming i forumet ---------- */
