@@ -130,8 +130,8 @@ function supabaseStore() {
     async deleteMember(id) { ok(await sb.from('members').delete().eq('id', id)); },
     async saveMeeting(m) {
       const { id, ...row } = m; row.updated_at = now();
-      if (id) ok(await sb.from('meetings').update(row).eq('id', id));
-      else ok(await sb.from('meetings').insert(row));
+      if (id) { ok(await sb.from('meetings').update(row).eq('id', id)); return id; }
+      return ok(await sb.from('meetings').insert(row).select('id').single()).id;
     },
     async deleteMeeting(id) { ok(await sb.from('meetings').delete().eq('id', id)); },
     async saveInfo(info) { ok(await sb.from('group_info').update({ ...info, updated_at: now() }).eq('id', 1)); },
@@ -256,9 +256,10 @@ function demoStore() {
     },
     async deleteMember(id) { db.members = (db.members || []).filter(x => x.id !== id); save(); },
     async saveMeeting(m) {
+      const id = m.id || uid();
       if (m.id) db.meetings = db.meetings.map(x => x.id === m.id ? { ...x, ...m } : x);
-      else db.meetings.push({ ...m, id: uid() });
-      save();
+      else db.meetings.push({ ...m, id });
+      save(); return id;
     },
     async deleteMeeting(id) { db.meetings = db.meetings.filter(x => x.id !== id); save(); },
     async saveInfo(info) { db.info = { ...db.info, ...info }; save(); },
@@ -799,19 +800,10 @@ const optLabel = (poll, o) => poll.kind === 'date' && o.opt_date
   ? cap(fmtLong(o.opt_date)) + (o.opt_time ? ' kl. ' + o.opt_time.slice(0, 5).replace(':', '.') : '')
   : o.label;
 function renderMeetingPolls(m) {
-  $('#pollBlock').hidden = !m;
-  if (!m) return;
-  $('#pollMeetingName').textContent = isEvent(m) ? eventName(m) : 'samlinga';
-  const polls = S.mPolls.filter(p => p.meeting_id === m.id);
-  const list = $('#pollList');
-  if (!polls.length) {
-    list.replaceChildren(h('p', { class: 'muted', text: isDateOpen(m)
-      ? 'Datoen er ikkje bestemt. Lag ei avstemming om dato, så kan alle krysse av for dagane som passar.'
-      : 'Ingen avstemmingar enno. Lag ei om dato, stad eller noko anna.' }));
-    $('#mpNew').open = true;
-    return;
-  }
-  list.replaceChildren(...polls.map(p => meetingPollView(p, m)));
+  // Fana syner berre når samlinga har avstemmingar; nye blir laga via «Endre»
+  const polls = m ? S.mPolls.filter(p => p.meeting_id === m.id) : [];
+  $('#pollBlock').hidden = !polls.length;
+  $('#pollList').replaceChildren(...polls.map(p => meetingPollView(p, m)));
 }
 function meetingPollView(p, m) {
   let opts = S.mPollOptions.filter(o => o.poll_id === p.id);
@@ -910,36 +902,37 @@ function setMpKind(kind) {
 document.querySelectorAll('[data-mpkind]').forEach(b => b.addEventListener('click', () => setMpKind(b.dataset.mpkind)));
 $('#mpQuestion').addEventListener('input', e => { e.target.dataset.touched = '1'; });
 $('#mpAddOpt').addEventListener('click', () => mpOptionRow());
-$('#mpForm').addEventListener('submit', async e => {
-  e.preventDefault();
-  const m = viewedMeeting(); if (!m) return;
-  const question = $('#mpQuestion').value.trim(); if (!question) return;
+/** Avstemminga i «Endre»-skjemaet: null når ho ikkje er fylt ut. */
+function mpDraft() {
+  if (!$('#mpNew').open) return null;
+  const question = $('#mpQuestion').value.trim();
   const options = mpKind === 'date'
     ? [...document.querySelectorAll('#mpOptions .mp-opt')].map(r => ({ opt_date: r.querySelector('.mp-d').value, opt_time: r.querySelector('.mp-t').value || null, label: '' })).filter(o => o.opt_date)
     : [...document.querySelectorAll('#mpOptions .mp-l')].map(i => ({ label: i.value.trim() })).filter(o => o.label);
-  if (await run(store.addMeetingPoll({ meeting_id: m.id, kind: mpKind, question, multi: $('#mpMulti').checked }, options))) {
-    delete $('#mpQuestion').dataset.touched; setMpKind(mpKind); $('#mpNew').open = false; reload();
-  }
-});
+  if (!question || !options.length) return null;
+  return { poll: { kind: mpKind, question, multi: $('#mpMulti').checked }, options };
+}
+function resetMpForm(open, kind = 'date') {
+  delete $('#mpQuestion').dataset.touched; setMpKind(kind); $('#mpNew').open = open;
+}
 setMpKind('date');
 
 /* Samtale og podkastar til neste samling deler eitt kort med faner */
 function renderDiscuss() {
   const card = $('#discussCard');
-  card.hidden = $('#talkBlock').hidden && $('#podBlock').hidden && $('#pollBlock').hidden;
+  card.hidden = $('#talkBlock').hidden && $('#podBlock').hidden;
   const tab = card.dataset.tab || 'talk';
   document.querySelectorAll('[data-dtab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.dtab === tab)));
   const n = sel => document.querySelectorAll(sel).length;
   $('#talkCount').textContent = n('#talkList .post.talk') || '';
   $('#podCount').textContent = n('#podList .post.pod') || '';
-  $('#pollCount').textContent = n('#pollList .mpoll') || '';
 }
 document.querySelectorAll('[data-dtab]').forEach(b => b.addEventListener('click', () => {
   $('#discussCard').dataset.tab = b.dataset.dtab;
   try { localStorage.setItem('dumf-dtab', b.dataset.dtab); } catch {}
   renderDiscuss();
 }));
-try { const t = localStorage.getItem('dumf-dtab'); if (t === 'pod' || t === 'talk' || t === 'poll') $('#discussCard').dataset.tab = t; } catch {}
+try { const t = localStorage.getItem('dumf-dtab'); if (t === 'pod' || t === 'talk') $('#discussCard').dataset.tab = t; } catch {}
 
 function renderPodcasts(next) {
   $('#podBlock').hidden = !next;
@@ -1294,7 +1287,9 @@ function renderOverview() {
         next.note ? h('div', { class: 'fact' }, h('span', { class: 'fact-k', text: 'Notat' }), h('span', { class: 'fact-v prose' }, linkify(next.note))) : null),
       h('div', { class: 'hero-actions' },
         r ? h('button', { class: 'btn light', onclick: () => { S.textMeetingId = next.id; showTab('lesing'); renderMap(first); } }, 'Les teksten og sjå kartet') : null,
-        isDateOpen(next) ? h('button', { class: 'btn ghost', onclick: () => { $('#discussCard').dataset.tab = 'poll'; renderDiscuss(); $('#discussCard').scrollIntoView({ block: 'start', behavior: 'smooth' }); } }, 'Stem over dato') :
+        isDateOpen(next) ? (S.mPolls.some(p => p.meeting_id === next.id)
+          ? h('button', { class: 'btn ghost', onclick: () => $('#pollBlock').scrollIntoView({ block: 'start', behavior: 'smooth' }) }, 'Stem over dato')
+          : h('button', { class: 'btn ghost', onclick: () => openMeeting(next, { poll: true }) }, 'Lag avstemming om dato')) :
         h('button', { class: 'btn ghost', onclick: () => downloadIcs([next], 'samling-' + next.date + '.ics') }, 'Legg i kalender'))),
       h('div', { class: 'statusrow' },
         h('span', { class: 'hint', text: 'Kan de ikkje møtast denne dagen?' }),
@@ -1674,7 +1669,7 @@ function syncDateOpen() {
   const open = $('#mDateOpen').checked;
   $('#mDate').disabled = open; $('#mDate').required = !open;
 }
-$('#mDateOpen').addEventListener('change', syncDateOpen);
+$('#mDateOpen').addEventListener('change', () => { syncDateOpen(); if ($('#mDateOpen').checked && !$('#mpNew').open) resetMpForm(true, 'date'); });
 
 /* Samling eller arrangement i skjemaet */
 let meetingKind = 'meeting';
@@ -1724,6 +1719,9 @@ function openMeeting(m, opts = {}) {
   if (!m && s && meetingKind === 'meeting') applySuggestion();
   updatePreview(); markSpan();
   const del = $('#mDelete'); del.hidden = !m; del.classList.remove('armed'); del.textContent = 'Slett';
+  // Avstemming: opna når datoen er open og samlinga ikkje har ei datoavstemming
+  const hasDatePoll = !!m && S.mPolls.some(p => p.meeting_id === m.id && p.kind === 'date');
+  resetMpForm(!!opts.poll || ($('#mDateOpen').checked && !hasDatePoll), 'date');
   $('#meetingDlg').showModal();
 }
 $('#addPast').addEventListener('click', () => openMeeting(null));
@@ -1761,8 +1759,14 @@ $('#meetingForm').addEventListener('submit', async e => {
   if (editing) row.id = editing.id;
   const wasPostponed = editing && editing.status === 'postponed' && status === 'planned';
   const nowCancelled = editing && editing.status !== 'cancelled' && status === 'cancelled';
-  if (await run(store.saveMeeting(row))) {
+  const draft = mpDraft();
+  let savedId = null;
+  if (await run(store.saveMeeting(row).then(id => { savedId = id; }))) {
     if (wasPostponed) await run(store.addComment({ meeting_id: editing.id, body: `Ny dato for den utsette samlinga: ${fmtLong(row.date)}.` }));
+    if (draft && savedId) {
+      await run(store.addMeetingPoll({ ...draft.poll, meeting_id: savedId }, draft.options));
+      S.viewMeetingId = savedId;
+    }
     $('#meetingDlg').close(); reload();
     if (nowCancelled) openShift({ ...editing, ...row });
   }

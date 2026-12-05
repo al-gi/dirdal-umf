@@ -410,7 +410,7 @@ label.check input{width:1.05rem;height:1.05rem;margin-top:.2rem;accent-color:var
 .group + .group{margin-top:.9rem;padding-top:1.4rem;border-top:1px dashed var(--line)}
 .group-notice .card{border-left:4px solid var(--verse)}
 .discuss .sec-head{margin-bottom:.1rem}
-.discuss:not([data-tab="talk"]) #talkBlock,.discuss:not([data-tab="pod"]) #podBlock,.discuss:not([data-tab="poll"]) #pollBlock{display:none}
+.discuss:not([data-tab="talk"]) #talkBlock,.discuss:not([data-tab="pod"]) #podBlock{display:none}
 .discuss-seg .count{display:inline-grid;place-items:center;min-width:1.3em;height:1.3em;margin-left:.2rem;padding:0 .3rem;border-radius:999px;background:var(--soft);color:var(--accent);font-size:.72rem;font-weight:800}
 .discuss-seg .count:empty{display:none}
 .discuss-seg button[aria-selected="true"] .count{background:var(--accent);color:var(--accent-ink)}
