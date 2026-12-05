@@ -799,6 +799,32 @@ const POLL_KIND = { date: 'Dato', place: 'Stad', other: 'Avstemming' };
 const optLabel = (poll, o) => poll.kind === 'date' && o.opt_date
   ? cap(fmtLong(o.opt_date)) + (o.opt_time ? ' kl. ' + o.opt_time.slice(0, 5).replace(':', '.') : '')
   : o.label;
+/** Leiande alternativ i ei datoavstemming: flest stemmer; likt → den førstkomande datoen. */
+function pollLeader(p) {
+  let best = null, bestN = 0, bestK = '';
+  for (const o of S.mPollOptions.filter(o => o.poll_id === p.id && o.opt_date)) {
+    const n = S.mPollVotes.filter(v => v.option_id === o.id).length;
+    const k = o.opt_date + (o.opt_time || '');
+    if (n > bestN || (n > 0 && n === bestN && k < bestK)) { best = o; bestN = n; bestK = k; }
+  }
+  return best;
+}
+/** Opne datoavstemming styrer datoen på samlinga (til nokon vel ein dato sjølv eller avsluttar ho). */
+const autoDatePoll = m => S.mPolls.find(p => p.meeting_id === m.id && p.kind === 'date' && !p.closed);
+/** Set datoen på samlingane etter leiande alternativ. Gir true når noko vart endra. */
+async function syncPollDates() {
+  let changed = false;
+  for (const m of S.meetings) {
+    const p = autoDatePoll(m); if (!p) continue;
+    const o = pollLeader(p); if (!o) continue;
+    const time = o.opt_time ? o.opt_time.slice(0, 5) : (m.time ? m.time.slice(0, 5) : null);
+    if (m.date === o.opt_date && (m.time || '').slice(0, 5) === (time || '') && !isDateOpen(m)) continue;
+    const row = { ...m, date: o.opt_date, time }; delete row.created_by; delete row.updated_at;
+    if ('date_open' in m) row.date_open = false;
+    try { await store.saveMeeting(row); changed = true; } catch (err) { console.error(err); }
+  }
+  return changed;
+}
 function renderMeetingPolls(m) {
   // Fana syner berre når samlinga har avstemmingar; nye blir laga via «Endre»
   const polls = m ? S.mPolls.filter(p => p.meeting_id === m.id) : [];
@@ -814,6 +840,7 @@ function meetingPollView(p, m) {
   const voters = new Set(votes.map(v => v.user_id));
   const max = Math.max(0, ...opts.map(o => votes.filter(v => v.option_id === o.id).length));
   const mineAny = votes.some(v => v.user_id === meId());
+  const auto = p.kind === 'date' && !p.closed ? pollLeader(p) : null;
   const own = p.created_by === meId();
   const rows = opts.map(o => {
     const ids = votes.filter(v => v.option_id === o.id).map(v => v.user_id);
@@ -836,6 +863,9 @@ function meetingPollView(p, m) {
     h('div', { class: 'poll-head' },
       h('span', { class: 'mpoll-q' }, h('span', { class: 'badge poll', text: POLL_KIND[p.kind] || 'Avstemming' }), h('b', { text: p.question })),
       h('span', { class: 'hint', text: p.closed ? 'Avslutta' : (p.multi ? 'Kryss av for alt som passar' : 'Vel eitt alternativ') + (mineAny ? '' : ' · du har ikkje stemt') })),
+    p.kind === 'date' && !p.closed ? h('p', { class: 'hint', text: auto
+      ? `Datoen følgjer avstemminga: ${optLabel(p, auto)} har flest stemmer no. Ved likt tel den første datoen. Trykk «Vel denne datoen» for å bestemme sjølv.`
+      : 'Datoen på samlinga følgjer alternativet med flest stemmer. Ved likt tel den første datoen.' }) : null,
     rows,
     p.closed ? null : addOptionForm(p),
     h('div', { class: 'mpoll-foot' },
@@ -1550,6 +1580,9 @@ async function reload() {
     Object.assign(S, { meetings: d.meetings || [], threads: d.threads || [], profiles: d.profiles || [], members: d.members || [], readings: d.readings || [], wiki: d.wiki || [],
       attendance: d.attendance || [], comments: d.comments || [], votes: d.votes || [], verses: d.verses || [], podcasts: d.podcasts || [], pollOptions: d.pollOptions || [], pollVotes: d.pollVotes || [],
       mPolls: d.mPolls || [], mPollOptions: d.mPollOptions || [], mPollVotes: d.mPollVotes || [], info: d.info, loaded: true });
+    if (!reload.syncing && S.session && await syncPollDates()) {
+      reload.syncing = true; try { await reload(); } finally { reload.syncing = false; } return;
+    }
     setStatus(d.needsUpdate ? `Databasen manglar ei oppdatering, så nokre funksjonar kan ikkje lagre noko enno. Den som styrer Supabase må køyre ${d.needsUpdate} i SQL Editor.` : '');
   } catch (err) {
     console.error(err);
@@ -1722,6 +1755,9 @@ function openMeeting(m, opts = {}) {
   // Avstemming: opna når datoen er open og samlinga ikkje har ei datoavstemming
   const hasDatePoll = !!m && S.mPolls.some(p => p.meeting_id === m.id && p.kind === 'date');
   resetMpForm(!!opts.poll || ($('#mDateOpen').checked && !hasDatePoll), 'date');
+  const ap = m && !opts.reschedule ? autoDatePoll(m) : null;
+  $('#mDateAuto').hidden = !ap;
+  $('#mDateAuto').textContent = ap ? 'Datoen følgjer datoavstemminga (flest stemmer). Endrar du datoen her, blir avstemminga avslutta og datoen står fast.' : '';
   $('#meetingDlg').showModal();
 }
 $('#addPast').addEventListener('click', () => openMeeting(null));
@@ -1760,9 +1796,16 @@ $('#meetingForm').addEventListener('submit', async e => {
   const wasPostponed = editing && editing.status === 'postponed' && status === 'planned';
   const nowCancelled = editing && editing.status !== 'cancelled' && status === 'cancelled';
   const draft = mpDraft();
+  // Overstyring: ny dato sett for hand avsluttar datoavstemminga, så ho ikkje flyttar datoen att
+  const ap = editing ? autoDatePoll(editing) : null;
+  const manualDate = ap && !open && (row.date !== editing.date || (row.time || '') !== (editing.time || '').slice(0, 5));
   let savedId = null;
   if (await run(store.saveMeeting(row).then(id => { savedId = id; }))) {
     if (wasPostponed) await run(store.addComment({ meeting_id: editing.id, body: `Ny dato for den utsette samlinga: ${fmtLong(row.date)}.` }));
+    if (manualDate) {
+      await run(store.updateMeetingPoll(ap.id, { closed: true }));
+      await run(store.addComment({ meeting_id: editing.id, body: `Datoen er bestemt: ${cap(fmtLong(row.date))}${row.time ? ' kl. ' + row.time.replace(':', '.') : ''}.` }));
+    }
     if (draft && savedId) {
       await run(store.addMeetingPoll({ ...draft.poll, meeting_id: savedId }, draft.options));
       S.viewMeetingId = savedId;
