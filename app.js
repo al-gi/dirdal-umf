@@ -855,7 +855,7 @@ function meetingPollView(p, m) {
           h('span', { class: 'poll-label', text: (mine ? '✓ ' : '') + optLabel(p, o) }),
           h('span', { class: 'poll-n', text: ids.length + (voters.size ? ` · ${pct} %` : '') })),
         ids.length ? h('span', { class: 'poll-who', text: ids.map(id => pname(id) + (id === meId() ? ' (deg)' : '')).join(', ') }) : null),
-      !p.closed && (p.kind === 'date' || p.kind === 'place') ? chooseBtn(p, o, m) : null,
+      own && !p.closed && (p.kind === 'date' || p.kind === 'place') ? chooseBtn(p, o, m) : null,
       !p.closed && (o.added_by === meId() || own) && !ids.length ? h('button', { type: 'button', class: 'btn link small mpoll-del', title: 'Fjern alternativet',
         onclick: () => run(store.deleteMeetingPollOption(o.id)).then(reload) }, '✕') : null);
   });
@@ -864,7 +864,7 @@ function meetingPollView(p, m) {
       h('span', { class: 'mpoll-q' }, h('span', { class: 'badge poll', text: POLL_KIND[p.kind] || 'Avstemming' }), h('b', { text: p.question })),
       h('span', { class: 'hint', text: p.closed ? 'Avslutta' : (p.multi ? 'Kryss av for alt som passar' : 'Vel eitt alternativ') + (mineAny ? '' : ' · du har ikkje stemt') })),
     p.kind === 'date' && !p.closed ? h('p', { class: 'hint', text: auto
-      ? `Datoen følgjer avstemminga: ${optLabel(p, auto)} har flest stemmer no. Ved likt tel den første datoen. Trykk «Vel denne datoen» for å bestemme sjølv.`
+      ? `Datoen følgjer avstemminga: no står ${optLabel(p, auto).toLowerCase()} (flest stemmer, ved likt den første datoen).` + (own ? ' Trykk «Vel denne datoen» for å låse ein dato sjølv.' : '')
       : 'Datoen på samlinga følgjer alternativet med flest stemmer. Ved likt tel den første datoen.' }) : null,
     rows,
     p.closed ? null : addOptionForm(p),
