@@ -723,6 +723,23 @@ function podcastSource(url) {
   const hit = PODCAST_SOURCES.find(([re]) => re.test(host));
   return hit ? hit[1] : host;
 }
+/* Samtale og podkastar til neste samling deler eitt kort med faner */
+function renderDiscuss() {
+  const card = $('#discussCard');
+  card.hidden = $('#talkBlock').hidden && $('#podBlock').hidden;
+  const tab = card.dataset.tab || 'talk';
+  document.querySelectorAll('[data-dtab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.dtab === tab)));
+  const n = sel => document.querySelectorAll(sel).length;
+  $('#talkCount').textContent = n('#talkList .post.talk') || '';
+  $('#podCount').textContent = n('#podList .post.pod') || '';
+}
+document.querySelectorAll('[data-dtab]').forEach(b => b.addEventListener('click', () => {
+  $('#discussCard').dataset.tab = b.dataset.dtab;
+  try { localStorage.setItem('dumf-dtab', b.dataset.dtab); } catch {}
+  renderDiscuss();
+}));
+try { const t = localStorage.getItem('dumf-dtab'); if (t === 'pod' || t === 'talk') $('#discussCard').dataset.tab = t; } catch {}
+
 function renderPodcasts(next) {
   $('#podBlock').hidden = !next;
   if (!next) return;
@@ -952,7 +969,7 @@ function statusBtn(m, status, label) {
       await run(store.addComment({ meeting_id: m.id, body: status === 'cancelled'
         ? `Samlinga ${fmtLong(m.date)} er avlyst.`
         : `Samlinga ${fmtLong(m.date)} er utsett. Ny dato er ikkje bestemt enno, så foreslå gjerne ein dag her.` }));
-      if (status === 'postponed') $('#proposeBox').open = true;
+      if (status === 'postponed') { $('#proposeBox').open = true; $('#discussCard').dataset.tab = 'talk'; }
       reload();
     }
   });
@@ -1024,6 +1041,7 @@ function renderOverview() {
   renderRsvp(S.loaded ? next : null);
   renderTalk(S.loaded ? next : null);
   renderPodcasts(S.loaded ? next : null);
+  renderDiscuss();
   renderCalendar();
   const cancelledAhead = S.meetings.filter(m => m.status === 'cancelled' && m.date >= today());
   const later = [...postponed.slice(1), ...[...future, ...cancelledAhead].sort((a, b) => a.date.localeCompare(b.date))].filter(m => m !== next);

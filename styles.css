@@ -404,3 +404,14 @@ label.check input{width:1.05rem;height:1.05rem;margin-top:.2rem;accent-color:var
 /* Lenkjer i fritekst (forum, notat, kommentarar, medlemstekst o.l.) */
 .body a,.prose a,.note a,.bio a,.fact-v a,.item .main a:not(.verse),.post a{color:var(--accent);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere;word-break:break-word}
 .next.hero .fact-v a{color:var(--hero-ink)}
+
+/* Oversikt: tydelege grupper – alt om neste samling for seg, beskjedar for seg */
+.group{display:flex;flex-direction:column;gap:.8rem}
+.group + .group{margin-top:.9rem;padding-top:1.4rem;border-top:1px dashed var(--line)}
+.group-notice .card{border-left:4px solid var(--verse)}
+.discuss .sec-head{margin-bottom:.1rem}
+.discuss[data-tab="talk"] #podBlock,.discuss[data-tab="pod"] #talkBlock{display:none}
+.discuss-seg .count{display:inline-grid;place-items:center;min-width:1.3em;height:1.3em;margin-left:.2rem;padding:0 .3rem;border-radius:999px;background:var(--soft);color:var(--accent);font-size:.72rem;font-weight:800}
+.discuss-seg .count:empty{display:none}
+.discuss-seg button[aria-selected="true"] .count{background:var(--accent);color:var(--accent-ink)}
+@media (max-width:440px){.discuss .sec-head{flex-direction:column;align-items:stretch}.discuss-seg{width:100%}.discuss-seg button{flex:1}}
