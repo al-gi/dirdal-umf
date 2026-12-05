@@ -410,7 +410,7 @@ label.check input{width:1.05rem;height:1.05rem;margin-top:.2rem;accent-color:var
 .group + .group{margin-top:.9rem;padding-top:1.4rem;border-top:1px dashed var(--line)}
 .group-notice .card{border-left:4px solid var(--verse)}
 .discuss .sec-head{margin-bottom:.1rem}
-.discuss[data-tab="talk"] #podBlock,.discuss[data-tab="pod"] #talkBlock{display:none}
+.discuss:not([data-tab="talk"]) #talkBlock,.discuss:not([data-tab="pod"]) #podBlock,.discuss:not([data-tab="poll"]) #pollBlock{display:none}
 .discuss-seg .count{display:inline-grid;place-items:center;min-width:1.3em;height:1.3em;margin-left:.2rem;padding:0 .3rem;border-radius:999px;background:var(--soft);color:var(--accent);font-size:.72rem;font-weight:800}
 .discuss-seg .count:empty{display:none}
 .discuss-seg button[aria-selected="true"] .count{background:var(--accent);color:var(--accent-ink)}
@@ -450,3 +450,26 @@ label.check input{width:1.05rem;height:1.05rem;margin-top:.2rem;accent-color:var
 .event-row{display:inline-flex;align-items:center;gap:.5rem;flex-wrap:wrap}
 .pg-item[data-kind="event"]{border-color:var(--verse);border-style:dashed}
 .pg-item[data-kind="event"][aria-selected="true"]{background:var(--verse);border-color:var(--verse);border-style:solid;color:var(--surface)}
+
+/* Avstemming på samlinga */
+.mpoll{border:1px solid var(--line);border-radius:var(--r-sm);padding:.8rem;background:var(--surface-2)}
+.mpoll.closed{opacity:.8}
+.mpoll-q{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}
+.mpoll-q b{font-size:1.02rem}
+.mpoll-opt{display:grid;grid-template-columns:1fr auto auto;gap:.4rem;align-items:center}
+.poll-opt.lead{border-color:var(--verse)}
+.mpoll-choose{white-space:nowrap}
+.mpoll-del{color:var(--muted)}
+.mpoll-add{display:flex;gap:.4rem;flex-wrap:wrap}
+.mpoll-add input{flex:1 1 9rem;min-width:0}
+.mpoll-add.date input[type="time"]{flex:0 1 7rem}
+.mpoll-foot{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.4rem}
+.mp-new > summary{font-weight:700}
+.mp-new[open] > summary{margin-bottom:.6rem}
+.mp-kind{width:100%}
+.mp-kind button{flex:1}
+.mp-opts{gap:.4rem}
+.mp-opt{display:flex;gap:.4rem}
+.mp-opt input{flex:1;min-width:0}
+.mp-opt.date input[type="time"]{flex:0 1 7.5rem}
+@media (max-width:520px){.mpoll-opt{grid-template-columns:1fr auto}.mpoll-choose{grid-column:1 / -1;justify-self:start}}

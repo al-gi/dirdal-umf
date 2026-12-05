@@ -58,7 +58,7 @@ function supabaseStore() {
     async setPassword(password) { ok(await sb.auth.updateUser({ password })); },
     async signOut() { await sb.auth.signOut(); },
     async loadAll() {
-      const [m, t, p, i, mb, r, w, at, cm, pv, vs, pc, po, pvt] = await Promise.all([
+      const [m, t, p, i, mb, r, w, at, cm, pv, vs, pc, po, pvt, mp, mpo, mpv] = await Promise.all([
         sb.from('meetings').select('*'),
         sb.from('threads').select('*').order('last_at', { ascending: false }),
         sb.from('profiles').select('id,name').order('name'),
@@ -73,15 +73,29 @@ function supabaseStore() {
         sb.from('podcasts').select('*').order('created_at'),
         sb.from('poll_options').select('*').order('sort'),
         sb.from('poll_votes').select('*'),
+        sb.from('meeting_polls').select('*').order('created_at'),
+        sb.from('meeting_poll_options').select('*').order('sort'),
+        sb.from('meeting_poll_votes').select('*'),
       ]);
       // Tabellar frå oppdatering-2/3.sql: manglar dei, går resten likevel
       const soft = x => (x.error ? [] : x.data);
       return { meetings: ok(m), threads: ok(t), profiles: ok(p), info: ok(i), members: ok(mb), readings: soft(r), wiki: soft(w),
         attendance: soft(at), comments: soft(cm), votes: soft(pv), verses: soft(vs), podcasts: soft(pc), pollOptions: soft(po), pollVotes: soft(pvt),
+        mPolls: soft(mp), mPollOptions: soft(mpo), mPollVotes: soft(mpv),
         needsUpdate: [r, w].some(x => x.error) ? 'oppdatering-2.sql' : [at, cm, pv].some(x => x.error) ? 'oppdatering-3.sql' : vs.error ? 'oppdatering-4.sql'
           : (m.data && m.data.length && !('status' in m.data[0])) ? 'oppdatering-5.sql' : pc.error ? 'oppdatering-9.sql' : (po.error || pvt.error) ? 'oppdatering-10.sql'
-          : (m.data && m.data.length && !('kind' in m.data[0])) ? 'oppdatering-11.sql' : null };
+          : (m.data && m.data.length && !('kind' in m.data[0])) ? 'oppdatering-11.sql' : (mp.error || mpo.error || mpv.error) ? 'oppdatering-12.sql' : null };
     },
+    // Avstemming på samlingar (oppdatering-12.sql)
+    async addMeetingPoll(poll, options) {
+      const created = ok(await sb.from('meeting_polls').insert(poll).select().single());
+      if (options.length) ok(await sb.from('meeting_poll_options').insert(options.map((o, i) => ({ ...o, poll_id: created.id, sort: i }))));
+    },
+    async addMeetingPollOption(row) { ok(await sb.from('meeting_poll_options').insert(row)); },
+    async deleteMeetingPollOption(id) { ok(await sb.from('meeting_poll_options').delete().eq('id', id)); },
+    async meetingPollVote(optionId, on) { ok(await sb.rpc('meeting_poll_vote', { p_option: optionId, p_on: !!on })); },
+    async updateMeetingPoll(id, fields) { ok(await sb.from('meeting_polls').update(fields).eq('id', id)); },
+    async deleteMeetingPoll(id) { ok(await sb.from('meeting_polls').delete().eq('id', id)); },
     // Besøksteljing (oppdatering-7.sql). Feil her skal aldri stoppe sida.
     async logVisit() { await sb.rpc('log_visit'); },
     async addVerse(row) { ok(await sb.from('verses').insert(row)); },
@@ -184,7 +198,29 @@ function demoStore() {
     async signIn() {}, async signUp() {}, async signInByName() { return { match: false }; }, async reset() {}, async setPassword() {},
     async signOut() { try { localStorage.removeItem(KEY); } catch {} location.reload(); },
     async loadAll() { return JSON.parse(JSON.stringify({ meetings: db.meetings, threads: [...db.threads].sort((a, b) => b.last_at.localeCompare(a.last_at)), profiles: db.profiles, info: db.info, members: [...(db.members || [])].sort((a, b) => a.sort - b.sort), readings: db.readings || [], wiki: [...(db.wiki || [])].sort((a, b) => b.updated_at.localeCompare(a.updated_at)),
-      attendance: db.attendance || [], comments: db.comments || [], votes: db.votes || [], verses: db.verses || [], podcasts: db.podcasts || [], pollOptions: db.pollOptions || [], pollVotes: db.pollVotes || [] })); },
+      attendance: db.attendance || [], comments: db.comments || [], votes: db.votes || [], verses: db.verses || [], podcasts: db.podcasts || [], pollOptions: db.pollOptions || [], pollVotes: db.pollVotes || [],
+      mPolls: db.mPolls || [], mPollOptions: db.mPollOptions || [], mPollVotes: db.mPollVotes || [] })); },
+    async addMeetingPoll(poll, options) {
+      const id = uid();
+      (db.mPolls ||= []).push({ multi: true, closed: false, ...poll, id, created_by: 'demo', created_at: ts() });
+      (db.mPollOptions ||= []).push(...options.map((o, i) => ({ label: '', ...o, id: uid(), poll_id: id, sort: i, added_by: 'demo' })));
+      save();
+    },
+    async addMeetingPollOption(row) { (db.mPollOptions ||= []).push({ label: '', ...row, id: uid(), sort: 99, added_by: 'demo' }); save(); },
+    async deleteMeetingPollOption(id) { db.mPollOptions = (db.mPollOptions || []).filter(o => o.id !== id); db.mPollVotes = (db.mPollVotes || []).filter(v => v.option_id !== id); save(); },
+    async meetingPollVote(optionId, on) {
+      const o = (db.mPollOptions || []).find(x => x.id === optionId); if (!o) return;
+      const p = (db.mPolls || []).find(x => x.id === o.poll_id); if (!p || p.closed) return;
+      db.mPollVotes = (db.mPollVotes || []).filter(v => !(v.user_id === 'demo' && (v.option_id === optionId || (!p.multi && v.poll_id === p.id))));
+      if (on) db.mPollVotes.push({ option_id: optionId, poll_id: p.id, user_id: 'demo' });
+      save();
+    },
+    async updateMeetingPoll(id, fields) { db.mPolls = (db.mPolls || []).map(x => x.id === id ? { ...x, ...fields } : x); save(); },
+    async deleteMeetingPoll(id) {
+      db.mPolls = (db.mPolls || []).filter(x => x.id !== id);
+      db.mPollOptions = (db.mPollOptions || []).filter(o => o.poll_id !== id);
+      db.mPollVotes = (db.mPollVotes || []).filter(v => v.poll_id !== id); save();
+    },
     async logVisit() {},
     async addVerse(row) { (db.verses ||= []).push({ ...row, id: uid(), added_by: 'demo', created_at: ts() }); save(); },
     async deleteVerse(id) { db.verses = (db.verses || []).filter(v => v.id !== id); save(); },
@@ -266,7 +302,7 @@ const store = DEMO ? demoStore() : supabaseStore();
 /* =====================================================================
    Tilstand og hjelparar
    ===================================================================== */
-const S = { session: null, meetings: [], threads: [], profiles: [], members: [], readings: [], wiki: [], attendance: [], comments: [], votes: [], verses: [], podcasts: [], pollOptions: [], pollVotes: [], info: null, replies: [], openThread: null, loaded: false, selBook: null,
+const S = { session: null, meetings: [], threads: [], profiles: [], members: [], readings: [], wiki: [], attendance: [], comments: [], votes: [], verses: [], podcasts: [], pollOptions: [], pollVotes: [], mPolls: [], mPollOptions: [], mPollVotes: [], info: null, replies: [], openThread: null, loaded: false, selBook: null,
   wikiQuery: '', wikiTag: null, openWiki: null };
 const meId = () => S.session && S.session.user.id;
 
@@ -323,6 +359,10 @@ const isActive = m => !m.status || m.status === 'planned';
 /** Arrangement (julemøte, tur, fest …) i staden for vanleg bibelgruppe. */
 const isEvent = m => m && m.kind === 'event';
 const eventName = m => (m.title || '').trim() || 'Arrangement';
+/* Dato ikkje bestemt enno: lagra med ein dato langt fram, så samlinga ligg sist blant dei komande */
+const OPEN_DATE = '2999-12-31';
+const isDateOpen = m => !!m && (m.date_open || m.date >= '2999');
+const meetingWhenLong = m => isDateOpen(m) ? 'Dato ikkje bestemt' : cap(fmtLong(m.date));
 const STATUS_LABEL = { postponed: 'Utsett', cancelled: 'Avlyst' };
 
 /** future: planlagde frå i dag; past: alt før i dag utanom utsette (avlyste med, for historikken); postponed: utsette */
@@ -546,7 +586,7 @@ function renderMap(nextMeetingArg) {
     onclick: () => { S.textMeetingId = m.id; renderMap(nextMeetingArg); fitPlaceMap(); },
   }, h('span', { class: 'pk-when', text: m.status === 'postponed' ? 'Utsett' : (i === 0 ? 'Neste' : fmt(m.date, { day: 'numeric', month: 'short' })) }),
      h('span', { class: 'pk-ref', text: ref(m) }))));
-  $('#textWhen').textContent = next.status === 'postponed' ? 'Utsett, ny dato ikkje bestemt' : cap(fmtLong(next.date));
+  $('#textWhen').textContent = next.status === 'postponed' ? 'Utsett, ny dato ikkje bestemt' : meetingWhenLong(next);
   $('#textTitle').replaceChildren(h('div', { class: 'texthead' }, readingBlock(next)));
   renderNotes(next);
   const block = $('#mapWrap');
@@ -744,31 +784,162 @@ function renderPager(current) {
     h('button', { type: 'button', class: 'pg-arrow', 'aria-label': 'Førre samling', disabled: i === 0 || null, onclick: () => go(list[i - 1]) }, '‹'),
     h('div', { class: 'pg-list', role: 'tablist' }, list.map((m, k) => h('button', {
       type: 'button', role: 'tab', 'aria-selected': String(k === i), class: 'pg-item',
-      title: (m.status === 'postponed' ? 'Utsett' : cap(fmtLong(m.date))) + (isEvent(m) ? ' · ' + eventName(m) : ref(m) ? ' · ' + ref(m) : ''),
+      title: (m.status === 'postponed' ? 'Utsett' : meetingWhenLong(m)) + (isEvent(m) ? ' · ' + eventName(m) : ref(m) ? ' · ' + ref(m) : ''),
       'data-kind': isEvent(m) ? 'event' : null,
       onclick: () => go(m),
-    }, k === 0 ? 'Neste' : m.status === 'postponed' ? 'Utsett' : fmt(m.date, { day: 'numeric', month: 'short' })))),
+    }, k === 0 ? 'Neste' : m.status === 'postponed' ? 'Utsett' : isDateOpen(m) ? 'Dato?' : fmt(m.date, { day: 'numeric', month: 'short' })))),
     h('button', { type: 'button', class: 'pg-arrow', 'aria-label': 'Neste samling', disabled: i === list.length - 1 || null, onclick: () => go(list[i + 1]) }, '›'));
   const sel = pager.querySelector('[aria-selected="true"]');
   if (sel) sel.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
+/* ---------- Avstemming på samlinga (dato, stad eller anna) ---------- */
+const POLL_KIND = { date: 'Dato', place: 'Stad', other: 'Avstemming' };
+const optLabel = (poll, o) => poll.kind === 'date' && o.opt_date
+  ? cap(fmtLong(o.opt_date)) + (o.opt_time ? ' kl. ' + o.opt_time.slice(0, 5).replace(':', '.') : '')
+  : o.label;
+function renderMeetingPolls(m) {
+  $('#pollBlock').hidden = !m;
+  if (!m) return;
+  $('#pollMeetingName').textContent = isEvent(m) ? eventName(m) : 'samlinga';
+  const polls = S.mPolls.filter(p => p.meeting_id === m.id);
+  const list = $('#pollList');
+  if (!polls.length) {
+    list.replaceChildren(h('p', { class: 'muted', text: isDateOpen(m)
+      ? 'Datoen er ikkje bestemt. Lag ei avstemming om dato, så kan alle krysse av for dagane som passar.'
+      : 'Ingen avstemmingar enno. Lag ei om dato, stad eller noko anna.' }));
+    $('#mpNew').open = true;
+    return;
+  }
+  list.replaceChildren(...polls.map(p => meetingPollView(p, m)));
+}
+function meetingPollView(p, m) {
+  let opts = S.mPollOptions.filter(o => o.poll_id === p.id);
+  opts = p.kind === 'date'
+    ? opts.sort((a, b) => ((a.opt_date || '') + (a.opt_time || '')).localeCompare((b.opt_date || '') + (b.opt_time || '')))
+    : opts.sort((a, b) => a.sort - b.sort);
+  const votes = S.mPollVotes.filter(v => v.poll_id === p.id);
+  const voters = new Set(votes.map(v => v.user_id));
+  const max = Math.max(0, ...opts.map(o => votes.filter(v => v.option_id === o.id).length));
+  const mineAny = votes.some(v => v.user_id === meId());
+  const own = p.created_by === meId();
+  const rows = opts.map(o => {
+    const ids = votes.filter(v => v.option_id === o.id).map(v => v.user_id);
+    const mine = ids.includes(meId());
+    const pct = voters.size ? Math.round(ids.length / voters.size * 100) : 0;
+    const lead = max > 0 && ids.length === max;
+    return h('div', { class: 'mpoll-opt' },
+      h('button', { type: 'button', class: 'poll-opt' + (mine ? ' on' : '') + (lead ? ' lead' : ''), disabled: p.closed || null, 'aria-pressed': String(mine),
+        onclick: () => run(store.meetingPollVote(o.id, !mine)).then(reload) },
+        h('span', { class: 'poll-bar', style: `width:${pct}%` }),
+        h('span', { class: 'poll-row' },
+          h('span', { class: 'poll-label', text: (mine ? '✓ ' : '') + optLabel(p, o) }),
+          h('span', { class: 'poll-n', text: ids.length + (voters.size ? ` · ${pct} %` : '') })),
+        ids.length ? h('span', { class: 'poll-who', text: ids.map(id => pname(id) + (id === meId() ? ' (deg)' : '')).join(', ') }) : null),
+      !p.closed && (p.kind === 'date' || p.kind === 'place') ? chooseBtn(p, o, m) : null,
+      !p.closed && (o.added_by === meId() || own) && !ids.length ? h('button', { type: 'button', class: 'btn link small mpoll-del', title: 'Fjern alternativet',
+        onclick: () => run(store.deleteMeetingPollOption(o.id)).then(reload) }, '✕') : null);
+  });
+  return h('div', { class: 'mpoll poll' + (p.closed ? ' closed' : '') },
+    h('div', { class: 'poll-head' },
+      h('span', { class: 'mpoll-q' }, h('span', { class: 'badge poll', text: POLL_KIND[p.kind] || 'Avstemming' }), h('b', { text: p.question })),
+      h('span', { class: 'hint', text: p.closed ? 'Avslutta' : (p.multi ? 'Kryss av for alt som passar' : 'Vel eitt alternativ') + (mineAny ? '' : ' · du har ikkje stemt') })),
+    rows,
+    p.closed ? null : addOptionForm(p),
+    h('div', { class: 'mpoll-foot' },
+      h('span', { class: 'hint', text: `${voters.size} har stemt · laga av ${pname(p.created_by)}` }),
+      h('span', { class: 'btns' },
+        h('button', { type: 'button', class: 'btn link small', onclick: () => run(store.updateMeetingPoll(p.id, { closed: !p.closed })).then(reload) }, p.closed ? 'Opne att' : 'Avslutt'),
+        own ? delBtn(() => run(store.deleteMeetingPoll(p.id)).then(reload)) : null)));
+}
+/** «Vel denne»: set datoen eller staden inn i samlinga og avsluttar avstemminga (to trykk). */
+function chooseBtn(p, o, m) {
+  const b = h('button', { type: 'button', class: 'btn small mpoll-choose' }, p.kind === 'date' ? 'Vel denne datoen' : 'Vel denne staden');
+  b.addEventListener('click', async () => {
+    if (!b.dataset.armed) { b.dataset.armed = '1'; b.classList.add('armed'); b.textContent = 'Trykk igjen for å velje'; setTimeout(() => { delete b.dataset.armed; b.classList.remove('armed'); b.textContent = p.kind === 'date' ? 'Vel denne datoen' : 'Vel denne staden'; }, 4000); return; }
+    const row = { ...m }; delete row.created_by; delete row.updated_at;
+    let msg;
+    if (p.kind === 'date') {
+      if (!o.opt_date) return;
+      row.date = o.opt_date; if (o.opt_time) row.time = o.opt_time;
+      if ('date_open' in m || isDateOpen(m)) row.date_open = false;
+      if (row.status === 'postponed') { row.status = 'planned'; row.status_note = null; }
+      msg = `Datoen er bestemt: ${optLabel(p, o)}.`;
+    } else {
+      row.host = o.label;
+      msg = `Staden er bestemt: ${o.label}.`;
+    }
+    if (await run(store.saveMeeting(row))) {
+      await run(store.updateMeetingPoll(p.id, { closed: true }));
+      await run(store.addComment({ meeting_id: m.id, body: msg }));
+      reload();
+    }
+  });
+  return b;
+}
+/** Alle kan foreslå fleire alternativ så lenge avstemminga er open. */
+function addOptionForm(p) {
+  const isDate = p.kind === 'date';
+  const inp = isDate ? h('input', { type: 'date', 'aria-label': 'Ny dato' }) : h('input', { maxlength: 200, placeholder: p.kind === 'place' ? 'Foreslå ein stad' : 'Foreslå eit alternativ', 'aria-label': 'Nytt alternativ' });
+  const time = isDate ? h('input', { type: 'time', 'aria-label': 'Klokka (valfritt)' }) : null;
+  return h('form', { class: 'mpoll-add' + (isDate ? ' date' : ''), onsubmit: async e => {
+    e.preventDefault();
+    const v = inp.value.trim(); if (!v) return;
+    const row = isDate ? { poll_id: p.id, opt_date: v, opt_time: time.value || null, label: '' } : { poll_id: p.id, label: v };
+    if (await run(store.addMeetingPollOption(row))) reload();
+  } }, inp, time, h('button', { class: 'btn small' }, '+ Legg til'));
+}
+
+/* Skjema for ny avstemming */
+let mpKind = 'date';
+function mpOptionRow(value = {}) {
+  const row = mpKind === 'date'
+    ? h('div', { class: 'mp-opt date' }, h('input', { type: 'date', class: 'mp-d', 'aria-label': 'Dato', value: value.date || null }), h('input', { type: 'time', class: 'mp-t', 'aria-label': 'Klokka (valfritt)' }))
+    : h('div', { class: 'mp-opt' }, h('input', { class: 'mp-l', maxlength: 200, 'aria-label': 'Alternativ', placeholder: mpKind === 'place' ? 'Til dømes ein restaurant' : 'Alternativ' }));
+  $('#mpOptions').append(row);
+}
+function setMpKind(kind) {
+  mpKind = kind;
+  document.querySelectorAll('[data-mpkind]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.mpkind === kind)));
+  const q = $('#mpQuestion');
+  const defaults = { date: 'Kva dag passar?', place: 'Kvar skal vi vere?', other: '' };
+  if (!q.dataset.touched) q.value = defaults[kind];
+  $('#mpOptions').replaceChildren(); mpOptionRow(); mpOptionRow();
+  $('#mpMulti').checked = kind !== 'other';
+}
+document.querySelectorAll('[data-mpkind]').forEach(b => b.addEventListener('click', () => setMpKind(b.dataset.mpkind)));
+$('#mpQuestion').addEventListener('input', e => { e.target.dataset.touched = '1'; });
+$('#mpAddOpt').addEventListener('click', () => mpOptionRow());
+$('#mpForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const m = viewedMeeting(); if (!m) return;
+  const question = $('#mpQuestion').value.trim(); if (!question) return;
+  const options = mpKind === 'date'
+    ? [...document.querySelectorAll('#mpOptions .mp-opt')].map(r => ({ opt_date: r.querySelector('.mp-d').value, opt_time: r.querySelector('.mp-t').value || null, label: '' })).filter(o => o.opt_date)
+    : [...document.querySelectorAll('#mpOptions .mp-l')].map(i => ({ label: i.value.trim() })).filter(o => o.label);
+  if (await run(store.addMeetingPoll({ meeting_id: m.id, kind: mpKind, question, multi: $('#mpMulti').checked }, options))) {
+    delete $('#mpQuestion').dataset.touched; setMpKind(mpKind); $('#mpNew').open = false; reload();
+  }
+});
+setMpKind('date');
+
 /* Samtale og podkastar til neste samling deler eitt kort med faner */
 function renderDiscuss() {
   const card = $('#discussCard');
-  card.hidden = $('#talkBlock').hidden && $('#podBlock').hidden;
+  card.hidden = $('#talkBlock').hidden && $('#podBlock').hidden && $('#pollBlock').hidden;
   const tab = card.dataset.tab || 'talk';
   document.querySelectorAll('[data-dtab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.dtab === tab)));
   const n = sel => document.querySelectorAll(sel).length;
   $('#talkCount').textContent = n('#talkList .post.talk') || '';
   $('#podCount').textContent = n('#podList .post.pod') || '';
+  $('#pollCount').textContent = n('#pollList .mpoll') || '';
 }
 document.querySelectorAll('[data-dtab]').forEach(b => b.addEventListener('click', () => {
   $('#discussCard').dataset.tab = b.dataset.dtab;
   try { localStorage.setItem('dumf-dtab', b.dataset.dtab); } catch {}
   renderDiscuss();
 }));
-try { const t = localStorage.getItem('dumf-dtab'); if (t === 'pod' || t === 'talk') $('#discussCard').dataset.tab = t; } catch {}
+try { const t = localStorage.getItem('dumf-dtab'); if (t === 'pod' || t === 'talk' || t === 'poll') $('#discussCard').dataset.tab = t; } catch {}
 
 function renderPodcasts(next) {
   $('#podBlock').hidden = !next;
@@ -1052,10 +1223,10 @@ function renderOverview() {
     const ev = isEvent(next);
     box.append(h('article', { class: 'next hero' + (ev ? ' event' : '') },
       h('div', { class: 'hero-top' },
-        h('span', { class: 'hero-badges' }, h('span', { class: 'rel', text: relDays(next.date) }), ev ? h('span', { class: 'rel kind', text: 'Arrangement' }) : null),
+        h('span', { class: 'hero-badges' }, h('span', { class: 'rel', text: isDateOpen(next) ? 'Dato kjem' : relDays(next.date) }), ev ? h('span', { class: 'rel kind', text: 'Arrangement' }) : null),
         h('button', { class: 'btn ghost small', onclick: () => openMeeting(next) }, 'Endre')),
       ev ? h('div', { class: 'event-title', text: eventName(next) }) : null,
-      h('div', { class: 'when', text: cap(fmtLong(next.date)) }),
+      h('div', { class: 'when', text: meetingWhenLong(next) }),
       next.time ? h('div', { class: 'time', text: 'kl. ' + next.time.slice(0, 5).replace(':', '.') }) : null,
       h('div', { class: 'facts' },
         h('div', { class: 'fact' }, h('span', { class: 'fact-k', text: ev ? 'Kvar' : 'Hos' }),
@@ -1066,6 +1237,7 @@ function renderOverview() {
         next.note ? h('div', { class: 'fact' }, h('span', { class: 'fact-k', text: 'Notat' }), h('span', { class: 'fact-v prose' }, linkify(next.note))) : null),
       h('div', { class: 'hero-actions' },
         r ? h('button', { class: 'btn light', onclick: () => { S.textMeetingId = next.id; showTab('lesing'); renderMap(first); } }, 'Les teksten og sjå kartet') : null,
+        isDateOpen(next) ? h('button', { class: 'btn ghost', onclick: () => { $('#discussCard').dataset.tab = 'poll'; renderDiscuss(); $('#discussCard').scrollIntoView({ block: 'start', behavior: 'smooth' }); } }, 'Stem over dato') :
         h('button', { class: 'btn ghost', onclick: () => downloadIcs([next], 'samling-' + next.date + '.ics') }, 'Legg i kalender'))),
       h('div', { class: 'statusrow' },
         h('span', { class: 'hint', text: 'Kan de ikkje møtast denne dagen?' }),
@@ -1075,6 +1247,7 @@ function renderOverview() {
   renderRsvp(S.loaded ? next : null);
   renderTalk(S.loaded ? next : null);
   renderPodcasts(S.loaded ? next : null);
+  renderMeetingPolls(S.loaded ? next : null);
   renderDiscuss();
   renderCalendar();
   const cancelledAhead = S.meetings.filter(m => m.status === 'cancelled' && m.date >= today());
@@ -1106,7 +1279,7 @@ function meetingRow(m) {
   const r = ref(m);
   const label = STATUS_LABEL[m.status];
   return h('div', { class: 'item' + (label ? ' off ' + m.status : '') },
-    h('span', { class: 'd', text: fmtShort(m.date) }),
+    h('span', { class: 'd', text: isDateOpen(m) ? 'Dato ikkje bestemt' : fmtShort(m.date) }),
     h('div', { class: 'main' },
       label ? h('span', { class: 'badge ' + m.status, text: label + (m.status === 'postponed' ? ', ny dato ikkje bestemt' : '') + (m.status_note ? ': ' + m.status_note : '') }) : null,
       isEvent(m) ? h('span', { class: 'event-row' }, h('span', { class: 'badge event', text: 'Arrangement' }), h('b', { text: eventName(m) })) : null,
@@ -1323,7 +1496,8 @@ async function reload() {
   try {
     const d = await store.loadAll();
     Object.assign(S, { meetings: d.meetings || [], threads: d.threads || [], profiles: d.profiles || [], members: d.members || [], readings: d.readings || [], wiki: d.wiki || [],
-      attendance: d.attendance || [], comments: d.comments || [], votes: d.votes || [], verses: d.verses || [], podcasts: d.podcasts || [], pollOptions: d.pollOptions || [], pollVotes: d.pollVotes || [], info: d.info, loaded: true });
+      attendance: d.attendance || [], comments: d.comments || [], votes: d.votes || [], verses: d.verses || [], podcasts: d.podcasts || [], pollOptions: d.pollOptions || [], pollVotes: d.pollVotes || [],
+      mPolls: d.mPolls || [], mPollOptions: d.mPollOptions || [], mPollVotes: d.mPollVotes || [], info: d.info, loaded: true });
     setStatus(d.needsUpdate ? `Databasen manglar ei oppdatering, så nokre funksjonar kan ikkje lagre noko enno. Den som styrer Supabase må køyre ${d.needsUpdate} i SQL Editor.` : '');
   } catch (err) {
     console.error(err);
@@ -1439,6 +1613,12 @@ $('#memberForm').addEventListener('submit', async e => {
 });
 
 let editing = null;
+function syncDateOpen() {
+  const open = $('#mDateOpen').checked;
+  $('#mDate').disabled = open; $('#mDate').required = !open;
+}
+$('#mDateOpen').addEventListener('change', syncDateOpen);
+
 /* Samling eller arrangement i skjemaet */
 let meetingKind = 'meeting';
 function setKind(kind) {
@@ -1477,6 +1657,9 @@ function openMeeting(m, opts = {}) {
   $('#mHost').value = m ? (m.host || '') : '';
   $('#mNote').value = m ? (m.note || '') : '';
   $('#mEventTitle').value = m ? (m.title || '') : '';
+  $('#mDateOpen').checked = !opts.reschedule && !!m && isDateOpen(m);
+  if ($('#mDateOpen').checked) $('#mDate').value = '';
+  syncDateOpen();
   setKind(m && isEvent(m) ? 'event' : 'meeting');
   const s = suggestNext();
   $('#suggestBtn').hidden = !s;
@@ -1503,6 +1686,10 @@ $('#meetingForm').addEventListener('submit', async e => {
     verses: hasBook ? ($('#mVerses').value.trim() || null) : null,
     topic: $('#mTopic').value.trim() || null, host: $('#mHost').value.trim() || null, note: $('#mNote').value.trim() || null,
   };
+  // Dato ikkje bestemt (oppdatering-12.sql)
+  const open = $('#mDateOpen').checked;
+  if (open) row.date = OPEN_DATE;
+  if (open || S.meetings.some(x => 'date_open' in x)) row.date_open = open;
   // Type (oppdatering-11.sql); send berre når det trengst eller kolonnen finst
   if (meetingKind === 'event' || S.meetings.some(x => 'kind' in x)) {
     row.kind = meetingKind;

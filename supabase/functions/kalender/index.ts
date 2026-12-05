@@ -58,6 +58,8 @@ Deno.serve(async (req) => {
     'X-WR-CALNAME:' + text(name), 'X-WR-TIMEZONE:Europe/Oslo', 'REFRESH-INTERVAL;VALUE=DURATION:PT6H', 'X-PUBLISHED-TTL:PT6H', ...TZ];
 
   for (const m of (meetings ?? []) as Meeting[]) {
+    // Dato ikkje bestemt enno (avgjerast med avstemming): ikkje i kalenderen før datoen er sett
+    if ((m as Meeting & { date_open?: boolean }).date_open || m.date >= '2999') continue;
     const r = ref(m);
     const host = m.host?.trim();
     const mem = (members ?? []).find((x) => host && x.name.toLowerCase() === host.toLowerCase());
